@@ -193,9 +193,18 @@ provisioned from file.
 | group | rules | what firing means |
 |---|---|---|
 | `b2-channels` | `ALERT_CHANNEL_DOWN`, `ALERT_CHANNEL_FLAPPING`, `ALERT_INFER_SLOW` | a camera is gone, a camera is cycling, or inference is slower than the SLO |
-| `b2-worker` | `ALERT_WORKER_SILENT`, `ALERT_MEMORY_PRESSURE` ×2, `ALERT_OOM_KILL` | no events arriving, memory above the warning or critical step, or a container actually died at 137 |
+| `b2-worker` | `ALERT_WORKER_SILENT`, `ALERT_MEMORY_PRESSURE` ×2, `ALERT_OOM_KILL`, `ALERT_API_MEMORY_PRESSURE` ×2 (12 rules in total) | no events arriving, worker memory above the warning or critical step, a container that actually died at 137, or the API itself filling up |
 | `b2-pipeline` | `ALERT_NO_EVENTS` | the pipeline is up but silent — the failure that looks healthy |
 | `b2-disk` | `ALERT_DISK_WARN`, `ALERT_DISK_CRIT` | clip retention is losing the race against ingest (85 % / 95 %) |
+
+**The worker is where an OOM kill happens** — a model plus four decoders under a 2 GiB limit — and that is what
+`ALERT_MEMORY_PRESSURE` / `ALERT_OOM_KILL` watch. The API is mostly I/O on a 1 GiB limit, so it is not the risk
+the worker is; it also is not immune, because every open console tile is an MJPEG generator holding frames. Rather
+than assume, `/api/metrics` publishes `b2_api_memory_pct` and `b2_api_streams` for the API's own cgroup, and
+`ALERT_API_MEMORY_PRESSURE` fires at the same 85/95 steps. Both percentages are **working set**, not
+`memory.current`: page cache for the model file and clip reads is reclaimable and the kernel takes it before it
+kills anything, so counting it made the memory alert fire permanently on a healthy worker (measured: 96 % of the
+limit by `memory.current`, 41 % by working set).
 
 Every alert name is the same code the API emits in `/api/alerts`, so a page, a log line and a rule all say
 `ALERT_CHANNEL_DOWN` and nothing has to be translated. On Kubernetes the same stack is

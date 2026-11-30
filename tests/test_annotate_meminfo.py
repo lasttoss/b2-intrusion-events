@@ -100,13 +100,19 @@ def test_memory_state_reads_the_cgroup_files(meminfo, tmp_path, monkeypatch):
     (tmp_path / "memory.max").write_text(f"{1024 * 1024**2}\n")
     (tmp_path / "memory.events").write_text("low 0\nhigh 3\nmax 5\noom 1\noom_kill 2\n")
     (tmp_path / "memory.pressure").write_text("some avg10=1.50 avg60=0.50 avg300=0.10 total=10\n")
+    (tmp_path / "memory.stat").write_text(f"anon {80 * 1024**2}\nfile {20 * 1024**2}\n"
+                                          f"inactive_file {20 * 1024**2}\n")
     monkeypatch.setattr(meminfo, "CGROUP", tmp_path)
 
     state = meminfo.memory_state()
-    assert state["rss_mb"] == 100.0
+    # working set = current - reclaimable cache, which is what the limit is compared against
+    assert state["rss_mb"] == 80.0
+    assert state["current_mb"] == 100.0
+    assert state["cache_mb"] == 20.0
+    assert state["anon_mb"] == 80.0
     assert state["peak_mb"] == 200.0
     assert state["limit_mb"] == 1024.0
-    assert state["used_pct"] == 9.8
+    assert state["used_pct"] == 7.8
     assert state["events"] == {"low": 0, "high": 3, "max": 5, "oom": 1, "oom_kill": 2}
     assert state["oom_kills"] == 2
     assert state["pressure"]["avg10"] == 1.5 and state["pressure"]["total"] == 10.0
@@ -115,7 +121,8 @@ def test_memory_state_reads_the_cgroup_files(meminfo, tmp_path, monkeypatch):
 def test_memory_state_without_cgroup_files_is_honest_about_unknown_values(meminfo, tmp_path, monkeypatch):
     monkeypatch.setattr(meminfo, "CGROUP", tmp_path)
     state = meminfo.memory_state()
-    assert state == {"rss_mb": 0.0, "peak_mb": None, "limit_mb": None, "used_pct": None,
+    assert state == {"rss_mb": 0.0, "current_mb": 0.0, "cache_mb": 0.0, "anon_mb": 0.0,
+                     "peak_mb": None, "limit_mb": None, "used_pct": None,
                      "events": {}, "oom_kills": 0, "pressure": {}}
 
 
@@ -136,3 +143,20 @@ def test_apply_memory_pressure_touches_the_pages_it_allocates(meminfo):
     chunks = meminfo.apply_memory_pressure(32)
     assert len(chunks) == 1 and len(chunks[0]) == 32 * 1024**2
     assert chunks[0][0] == 1                                 # the pages were written, so the kernel charges them
+
+
+def test_reclaimable_page_cache_does_not_count_towards_the_limit(meminfo, tmp_path, monkeypatch):
+    """The regression this was written for: on this box `memory.current` read 96 % of a 1500 MB limit while the
+    process used 700 MB, because the model file and clip reads sit in page cache. Compared against the limit, that
+    is a permanent false critical — the alert that is supposed to precede an OOM kill fired forever on a healthy
+    worker. Until the kernel needs the pages they are not usage, so the working set is the number that counts."""
+    (tmp_path / "memory.current").write_text(f"{1516 * 1024**2}\n")      # total, cache included
+    (tmp_path / "memory.max").write_text(f"{1573 * 1024**2}\n")
+    (tmp_path / "memory.stat").write_text(f"anon {700 * 1024**2}\nfile {765 * 1024**2}\n"
+                                          f"inactive_file {749 * 1024**2}\nactive_file {16 * 1024**2}\n")
+    monkeypatch.setattr(meminfo, "CGROUP", tmp_path)
+
+    state = meminfo.memory_state()
+    assert state["current_mb"] == 1516.0
+    assert state["rss_mb"] == 767.0                       # 1516 - 749 reclaimable
+    assert state["used_pct"] < 50.0                        # was 96.4 % before the fix

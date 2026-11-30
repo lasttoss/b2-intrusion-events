@@ -92,6 +92,29 @@ groups:
           # by Prometheus, not printed, and the rule then shows "<error expanding template>" instead of a hint.
           description: "Check `docker inspect` State.OOMKilled and the boot-id chain (playbook P5)."
 
+      # metric: b2_api_memory_pct (the API's own cgroup). The worker is the OOM risk — model plus four decoders —
+      # but the API is not immune: every console tile is an open MJPEG generator and every evidence request a file
+      # handle, so its memory answers to how many people are watching.
+      - alert: ALERT_API_MEMORY_PRESSURE
+        expr: b2_api_memory_pct >= 85 < 95
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "api memory at {{ $value }}% of its limit"
+          description: "Each console tile holds an MJPEG stream; check b2_api_streams before raising the limit."
+
+      # Same name as the warning rule on purpose: /api/alerts emits one code per condition and the severity
+      # carries the difference, so a receiver has one thing to match on.
+      - alert: ALERT_API_MEMORY_PRESSURE
+        expr: b2_api_memory_pct >= 95
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "api memory at {{ $value }}% of its limit"
+          description: "The next step is the kernel killing the API, which takes the console down with it (P5)."
+
   - name: b2-pipeline
     rules:
       # metric: b2_events_total (sum of stored events) + b2_channel_up

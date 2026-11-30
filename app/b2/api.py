@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .db import Store
+from .meminfo import memory_state
 
 OUT = Path(os.getenv("OUT_DIR", "/out"))
 DB = os.getenv("DB_PATH", str(OUT / "b2.db"))
@@ -105,6 +106,16 @@ def evaluate_slo() -> list[dict]:
                        "context": {"used_pct": mem_pct, "limit_mb": (WORKER.get("mem") or {}).get("limit_mb"),
                                    "peak_mb": (WORKER.get("mem") or {}).get("peak_mb"),
                                    "pressure": (WORKER.get("mem") or {}).get("pressure")}})
+    own = _self_memory()
+    own_pct = own.get("used_pct") or 0
+    if own_pct >= SLO["memory_warn_pct"]:
+        alerts.append({"code": "ALERT_API_MEMORY_PRESSURE",
+                       "severity": "critical" if own_pct >= SLO["memory_crit_pct"] else "warning",
+                       "camera_id": None,
+                       "message": f"api memory {own_pct:.0f}% of its limit (streams are the usual cause)",
+                       "context": {"used_pct": own_pct, "streams": len(STREAMS),
+                                   "limit_mb": own.get("limit_mb")}})
+
     recent_oom = [r for r in WORKER["restart_history"]
                   if r["probable_oom"] and now - r["ts"] <= 600]
     if recent_oom:
@@ -440,6 +451,11 @@ class StatusIn(BaseModel):
 
 
 # ------------------------------------------------------------------- websocket
+# Open MJPEG tiles. The console opens one per camera, and each one is a generator holding a frame in memory, so
+# the number is the honest proxy for "how much of the API's memory is other people's browsers".
+STREAMS: set[str] = set()
+
+
 class Hub:
     def __init__(self) -> None:
         self.clients: set[WebSocket] = set()
@@ -751,6 +767,16 @@ def notify_stats():
     return store.notification_stats()
 
 
+def _self_memory() -> dict:
+    """This process's own cgroup memory. The API is not the OOM risk the worker is — no model, no decoders — but
+    it is not immune either: every open console tab holds a 5 fps MJPEG stream and every evidence request a file
+    handle, so "the api cannot be killed" is an assumption worth measuring instead of believing."""
+    try:
+        return memory_state()
+    except Exception:                     # a kernel without cgroup v2 should not break /api/metrics
+        return {}
+
+
 def _disk_used_pct() -> float:
     """Used percentage of the volume holding `/out`, the same measurement maintenance alerts on."""
     from .maintenance import disk_state           # local: api must import without the maintenance module
@@ -786,6 +812,18 @@ def metrics():
     lines.append(f'b2_worker_memory_bytes {(mem.get("rss_mb") or 0) * 1024 * 1024}')
     lines.append("# TYPE b2_worker_memory_pct gauge")
     lines.append(f'b2_worker_memory_pct {mem.get("used_pct") or 0}')
+    own = _self_memory()
+    lines.append("# HELP b2_api_memory_bytes the API's own cgroup RSS")
+    lines.append("# TYPE b2_api_memory_bytes gauge")
+    lines.append(f'b2_api_memory_bytes {(own.get("rss_mb") or 0) * 1024 * 1024}')
+    lines.append("# TYPE b2_api_memory_pct gauge")
+    lines.append(f'b2_api_memory_pct {own.get("used_pct") or 0}')
+    lines.append("# HELP b2_api_memory_limit_bytes 0 when the container has no memory limit, in which case the "
+                 "percentage above is 0 by definition and the alert cannot fire")
+    lines.append("# TYPE b2_api_memory_limit_bytes gauge")
+    lines.append(f'b2_api_memory_limit_bytes {(own.get("limit_mb") or 0) * 1024 * 1024}')
+    lines.append("# TYPE b2_api_streams gauge")
+    lines.append(f"b2_api_streams {len(STREAMS)}")
     lines.append("# TYPE b2_events_total gauge")
     lines.append(f'b2_events_total {sum(store.event_counts()["by_type"].values())}')
     lines.append("# TYPE b2_disk_used_pct gauge")
@@ -964,12 +1002,17 @@ def mjpeg_stream(cid: str, fps: float = 5.0):
     gap = 1.0 / max(0.5, min(fps, 15.0))
 
     def gen():
-        while True:
-            path = FRAME_DIR / f"{cid}.jpg"
-            if _is_file(path):
-                yield (b"--" + boundary.encode() + b"\r\nContent-Type: image/jpeg\r\n" +
-                       f"Content-Length: {path.stat().st_size}\r\n\r\n".encode() + path.read_bytes() + b"\r\n")
-            time.sleep(gap)
+        token = f"{cid}:{id(gen)}"
+        STREAMS.add(token)
+        try:
+            while True:
+                path = FRAME_DIR / f"{cid}.jpg"
+                if _is_file(path):
+                    yield (b"--" + boundary.encode() + b"\r\nContent-Type: image/jpeg\r\n" +
+                           f"Content-Length: {path.stat().st_size}\r\n\r\n".encode() + path.read_bytes() + b"\r\n")
+                time.sleep(gap)
+        finally:
+            STREAMS.discard(token)
 
     return StreamingResponse(gen(), media_type=f"multipart/x-mixed-replace; boundary={boundary}")
 
@@ -1032,7 +1075,8 @@ def favicon():
 @app.get("/healthz", tags=["health"])
 def healthz():
     """Liveness plus a one-line reason when something is wrong, for a load balancer or a cron probe."""
-    return {"ok": True, "cameras": len(store.list_cameras()), "ws_clients": len(hub.clients)}
+    return {"ok": True, "cameras": len(store.list_cameras()), "ws_clients": len(hub.clients),
+            "streams": len(STREAMS)}
 
 
 app.mount("/", StaticFiles(directory=os.getenv("WEB_DIR", "/srv/web"), html=True), name="web")

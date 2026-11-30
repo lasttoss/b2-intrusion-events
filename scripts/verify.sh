@@ -98,7 +98,7 @@ if command -v docker >/dev/null 2>&1; then
   # A rule that loads is not a rule that fires: promtool replays synthetic series against the real rules.
   if docker run --rm -v "$PWD/deploy/monitor:/t" --entrypoint promtool prom/prometheus:v2.55.1 \
        test rules /t/tests/alerts.test.yml >/tmp/promtool.log 2>&1; then
-    ok "promtool test rules (10 rules, 10 cases)"
+    ok "promtool test rules ($(grep -c '^      - alert:' deploy/monitor/alerts.yml) rules)"
   else
     bad "promtool test rules (see /tmp/promtool.log)"
   fi

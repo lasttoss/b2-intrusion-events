@@ -101,6 +101,14 @@ Then `promtool` did to the alert rules what `helm install` did to the chart: it 
 is exactly the part no linter reads. The rule file now carries a comment about the braces, and the promtool case
 compares annotations verbatim so it cannot come back. (`make test-alerts`; also wired into `scripts/verify.sh`.)
 
+Looking at the new panel rather than at the test output found the last one, and it was the worst of the night:
+"Worker memory" climbed to 100 % and `ALERT_MEMORY_PRESSURE` sat at **critical** on a perfectly healthy worker.
+`memory.current` counts page cache, and the model file plus clip reads had ~750 MB of it cached inside a 1500 MB
+limit — reclaimable memory the kernel takes back before it kills anything. Every number was measured, the
+comparison was wrong. `meminfo.memory_state()` now reports the working set (`current - inactive_file`), keeps
+`current_mb`/`cache_mb`/`anon_mb` for whoever needs the breakdown, and the alert dropped to 41 % with
+`/api/alerts` empty. The regression test states both numbers so the naive fix cannot come back.
+
 One more environment failure worth noting because it looked like a code failure: `scripts/verify.sh` failed at the
 Schemathesis gate with `required file not found`. The cause was a console script whose shebang still pointed at a
 venv path that no longer exists — the script was fine, the invocation was not. It now goes through the interpreter

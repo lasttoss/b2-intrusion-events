@@ -165,6 +165,10 @@ def test_metrics_endpoint_exports_channels_the_worker_and_the_alert_count(api):
     disk = [ln for ln in text.splitlines() if ln.startswith('b2_disk_used_pct{volume="out"}')]
     assert len(disk) == 1 and 0.0 <= float(disk[0].split()[-1]) <= 100.0
     assert "b2_alerts_active" in text
+    # the API's own memory: the worker is the OOM risk, but the API is measured rather than assumed safe
+    own = [ln for ln in text.splitlines() if ln.startswith("b2_api_memory_pct ")]
+    assert len(own) == 1 and 0.0 <= float(own[0].split()[-1]) <= 100.0
+    assert "b2_api_memory_bytes" in text and "b2_api_streams" in text
 
 
 # --------------------------------------------------------------- media routes
@@ -297,3 +301,27 @@ def test_the_websocket_greets_a_client_and_pushes_a_warning(api):
         pushed = ws.receive_json()
         assert pushed["type"] == "activity" and pushed["code"] == "WS_TEST"
     assert api.client.get("/healthz").json()["ws_clients"] == 0
+
+
+def test_api_reports_its_own_memory_and_open_streams(api, monkeypatch):
+    """The API is not the OOM risk the worker is, but "cannot happen" is an assumption: every console tile is an
+    open MJPEG generator. So the number is published, and the stream count that explains it goes with it."""
+    mod, client = api.mod, api.client
+
+    monkeypatch.setattr(mod, "_self_memory", lambda: {"used_pct": 91.5, "rss_mb": 200.0, "limit_mb": 1024.0})
+    monkeypatch.setattr(mod, "STREAMS", {"cam1:1", "cam1:2", "cam2:3"})
+
+    text = client.get("/api/metrics").text
+    assert "b2_api_memory_pct 91.5" in text
+    assert "b2_api_streams 3" in text
+    assert client.get("/healthz").json()["streams"] == 3
+
+    # 91.5 % is above the warning step, so the same code the Prometheus rule uses must appear in /api/alerts
+    codes = {a["code"]: a for a in client.get("/api/alerts").json()["active"]}
+    assert "ALERT_API_MEMORY_PRESSURE" in codes
+    assert codes["ALERT_API_MEMORY_PRESSURE"]["severity"] == "warning"
+    assert codes["ALERT_API_MEMORY_PRESSURE"]["context"]["streams"] == 3
+
+    monkeypatch.setattr(mod, "_self_memory", lambda: {"used_pct": 97.0, "rss_mb": 900.0, "limit_mb": 1024.0})
+    codes = {a["code"]: a for a in client.get("/api/alerts").json()["active"]}
+    assert codes["ALERT_API_MEMORY_PRESSURE"]["severity"] == "critical"

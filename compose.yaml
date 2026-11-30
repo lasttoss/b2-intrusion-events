@@ -75,6 +75,11 @@ services:
       EVENT_RETENTION_DAYS: "${EVENT_RETENTION_DAYS:-90}"
       SNAPSHOT_RETENTION_DAYS: "${SNAPSHOT_RETENTION_DAYS:-30}"
       CLIP_RETENTION_DAYS: "${CLIP_RETENTION_DAYS:-7}"
+    # The API is not the OOM risk the worker is (no model, no decoders), but it is not immune either: every open
+    # console tile is an MJPEG generator. A limit is also what makes b2_api_memory_pct a percentage instead of
+    # "max" — without it the metric reads 0 and the alert can never fire.
+    mem_limit: ${API_MEM_LIMIT:-768m}
+    memswap_limit: ${API_MEM_LIMIT:-768m}
     volumes: ["./out:/out"]
     # `/healthz` is the same check the k8s manifest uses; curl is in the image (the publisher needs ffmpeg,
     # so the image already carries the tools).

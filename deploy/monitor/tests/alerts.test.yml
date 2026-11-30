@@ -112,6 +112,36 @@ tests:
               description: "Killed, crashed or stopped; read the boot-id chain (playbook P4)."
 
   - interval: 15s
+    name: the api passes the memory warning step (open streams, not detections)
+    input_series:
+      - series: 'b2_api_memory_pct'
+        values: '40 90 90 90 90 90'
+    alert_rule_test:
+      - eval_time: 1m15s
+        alertname: ALERT_API_MEMORY_PRESSURE
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "api memory at 90% of its limit"
+              description: "Each console tile holds an MJPEG stream; check b2_api_streams before raising the limit."
+
+  - interval: 15s
+    name: the api passes the critical step and would be killed next
+    input_series:
+      - series: 'b2_api_memory_pct'
+        values: '40 97 97 97 97 97'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ALERT_API_MEMORY_PRESSURE
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "api memory at 97% of its limit"
+              description: "The next step is the kernel killing the API, which takes the console down with it (P5)."
+
+  - interval: 15s
     name: channels are up but nothing is being detected
     input_series:
       - series: 'b2_channel_up{camera="cam1"}'
@@ -182,6 +212,8 @@ tests:
         values: '39x20'
       - series: 'b2_events_total'
         values: '0+5x20'
+      - series: 'b2_api_memory_pct'
+        values: '45x20'
     alert_rule_test:
       - {eval_time: 4m, alertname: ALERT_CHANNEL_DOWN, exp_alerts: []}
       - {eval_time: 4m, alertname: ALERT_MEMORY_PRESSURE, exp_alerts: []}
@@ -189,3 +221,4 @@ tests:
       - {eval_time: 4m, alertname: ALERT_NO_EVENTS, exp_alerts: []}
       - {eval_time: 4m, alertname: ALERT_DISK_WARN, exp_alerts: []}
       - {eval_time: 4m, alertname: ALERT_WORKER_SILENT, exp_alerts: []}
+      - {eval_time: 4m, alertname: ALERT_API_MEMORY_PRESSURE, exp_alerts: []}
