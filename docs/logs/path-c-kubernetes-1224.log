@@ -1,0 +1,28 @@
+# Path C (Kubernetes) validation on kind 2026-11-30T12:24:59+07:00
+## kind vgo1.25.5 · kubectl v1.34.2
+## cluster: 1 control-plane node, image loaded with kind load docker-image (no registry)
+
+NAME READY STATUS RESTARTS AGE IP NODE NOMINATED NODE READINESS GATES
+b2-api-69857c88f9-66dd4 1/1 Running 0 107s 10.244.0.28 b2-control-plane <none> <none>
+b2-api-69857c88f9-vm7pz 1/1 Running 0 115s 10.244.0.25 b2-control-plane <none> <none>
+b2-notifier-6bd848557c-27b92 1/1 Running 0 2m43s 10.244.0.21 b2-control-plane <none> <none>
+b2-publisher-1-7674d659c8-ntbtp 1/1 Running 0 115s 10.244.0.26 b2-control-plane <none> <none>
+b2-publisher-2-7b97df9cc4-pcnpl 1/1 Running 0 115s 10.244.0.27 b2-control-plane <none> <none>
+b2-rtsp-6ff5d44fdf-vm4ks 1/1 Running 0 3m59s 10.244.0.18 b2-control-plane <none> <none>
+b2-worker-84474c56bc-gf2xc 1/1 Running 0 2m43s 10.244.0.24 b2-control-plane <none> <none>
+
+## nodePort 30090 -> host 8095 reachable:
+  healthz=200
+
+## events produced inside the cluster:
+  enter person 0.77 snap/27ee536ecbb44479bf8af9c61eae377f.jpg
+  exit person 0.63 snap/d444e43562154913ae0610775576a95c.jpg
+  enter person 0.63 snap/986e577d956e4996846a1f637f681cac.jpg
+
+## channels:
+  K8s lane connected 29.7 fps
+  K8s aisle connected 12.1 fps
+
+## cronjob:
+NAME             SCHEDULE       TIMEZONE   SUSPEND   ACTIVE   LAST SCHEDULE   AGE
+b2-maintenance   15 */6 * * *   <none>     False     0        <none>          7m25s

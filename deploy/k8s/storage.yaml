@@ -1,0 +1,16 @@
+# One volume for the state that has to outlive a pod: the SQLite database, the snapshots, the clips and the
+# backups. The API writes the database, the worker writes snapshots and clips, and both mount the same claim.
+#
+# ReadWriteOnce is the honest choice, not a limitation to hide: SQLite is a single-writer store, so a second
+# node mounting this volume would buy nothing but a lock fight. Scaling past one node means moving the store
+# (Postgres + object storage), which docs/architecture.md lists as the first thing to change.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: b2-state
+  namespace: b2
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi

@@ -501,6 +501,7 @@
         "type": "object"
       },
       "ZoneIn": {
+        "description": "A region of interest. Coordinates are normalized (0..1), which is why one zone definition works on a\n720p preview and a 4 MP main stream from the same camera.",
         "properties": {
           "camera_id": {
             "title": "Camera Id",
@@ -508,20 +509,28 @@
           },
           "cooldown_s": {
             "default": 8.0,
+            "maximum": 3600.0,
+            "minimum": 0.0,
             "title": "Cooldown S",
             "type": "number"
           },
           "dwell_s": {
             "default": 3.0,
+            "maximum": 3600.0,
+            "minimum": 0.0,
             "title": "Dwell S",
             "type": "number"
           },
           "min_frames": {
             "default": 3,
+            "maximum": 120.0,
+            "minimum": 1.0,
             "title": "Min Frames",
             "type": "integer"
           },
           "name": {
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Name",
             "type": "string"
           },
@@ -532,6 +541,8 @@
               },
               "type": "array"
             },
+            "maxItems": 64,
+            "minItems": 3,
             "title": "Polygon",
             "type": "array"
           }
@@ -1693,7 +1704,7 @@
         ]
       },
       "post": {
-        "description": "Add a RoI to a camera: a polygon in pixel coordinates plus min_frames, dwell_s and cooldown_s.",
+        "description": "Add a RoI to a camera. Polygon points are **normalized** (0..1 of width and height), so a zone survives a\nresolution change; min_frames, dwell_s and cooldown_s decide how patient the state machine is.",
         "operationId": "create_zone_api_zones_post",
         "requestBody": {
           "content": {

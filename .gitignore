@@ -8,6 +8,11 @@
 
 # generated media / database
 out/
+out-*/
+*.db
+*.db-wal
+*.db-shm
+.~lock*#
 data/
 models/*.onnx
 models/*.pt

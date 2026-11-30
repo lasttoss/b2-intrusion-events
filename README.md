@@ -1,13 +1,182 @@
-# B2 — AI intrusion event system (RTSP → detection → zone events → web console)
+# B2 — intrusion event detection
 
-Submitted for **Exercise B2 (2026.11)**, exercise **B2**.
+RTSP in, YOLOv8n detection, a region-of-interest state machine, and an event with its evidence out — plus a
+console that lets a person check the system without reading a log or opening a shell.
 
-A camera stream comes in over RTSP, a YOLOv8n detector finds people and vehicles, a tracker keeps
-identity across frames, a polygon region of interest turns movement into `enter` / `dwell` / `exit`
-events, and the event — with its annotated snapshot — is stored and pushed to a web console.
+One host, one compose file, one image. The API, the worker, the notifier and the demo publishers are the same
+image with different commands, which is why the deployment has one thing to build and one thing to roll back.
 
-**The full install, run and verification guide is written with the release** (`v1.0.0`), because it must be
-verified end to end against the commit it documents. Until then this file deliberately stays short: a guide
-that has not been run against the code is a guess, not documentation.
+```
+RTSP sources ──► worker (decode · YOLOv8n · track · RoI state machine · verify)
+                    │  HTTP only, never SQLite
+                    ▼
+                 API ──► SQLite (events, cameras, zones, activity, outbox) + snapshots + clips
+                    │
+                    ├──► console (vanilla JS, served by the API)
+                    └──► notifier ──► log | webhook | kakao_work_webhook
+```
 
-Work in progress stages: `v0.1.0-dev` core → `v0.7.0-dev` alert delivery → `v1.0.0` submission.
+## Requirements
+
+| | minimum | what this repository was measured on |
+|---|---|---|
+| CPU | 4 cores | AMD Ryzen 7 8845HS, 8C/16T |
+| RAM | 6 GB (2 GB worker + everything else) | 22.8 GB |
+| GPU | none | none — CPU inference with onnxruntime (iGPU was not used) |
+| software | Docker 24+ with compose v2, `git`, `curl` | Docker 29.1.3, compose v2, kernel 7.0 |
+| optional | Python 3.12 + node for `make verify` | used for the gates |
+
+The model ships in the image (`models/yolov8n_640.onnx`, 13 MB, committed) so nothing downloads at start.
+
+## Path A — compose (the default, and the one to start with)
+
+```bash
+git clone <this repo> b2-intrusion-events && cd b2-intrusion-events
+cp .env.example .env
+sed -i "s/^HOST_UID=.*/HOST_UID=$(id -u)/; s/^HOST_GID=.*/HOST_GID=$(id -g)/" .env   # the writers run as you
+./scripts/fetch_data.sh --from /path/to/clips        # or drop the four clips into data/ yourself
+docker compose --profile multi up -d --build         # ~2 min on a cold build
+./scripts/seed.sh                                    # 4 cameras + 5 RoIs, safe to run twice
+```
+
+Then open <http://localhost:8090>. Within about ten seconds the tiles show annotated frames and the event table
+starts filling. `curl -s localhost:8090/healthz` is the one-line answer to "is it alive".
+
+What you should see if it is working:
+
+- four tiles, each with a green `connected` chip and a read FPS (29.7, 13.0, 24.0, 24.0 on the sample clips)
+- events with `enter` / `dwell` / `exit`, a class (`person`, `car`, `bus`, `truck`, `motorcycle`) and a confidence
+- clicking a row opens the evidence pack: the annotated snapshot, the four-second clip, the event JSON and the
+  activity lines from around that moment
+
+To stop: `docker compose --profile multi down` (state stays in `./out`). To wipe state: `make clean`.
+
+### Bring your own camera
+
+The publishers and mediamtx exist only to give you something to detect. For a real camera:
+
+```bash
+curl -s -X POST localhost:8090/api/cameras -H 'content-type: application/json' \
+  -d '{"name":"Gate 1","rtsp_url":"rtsp://user:pass@10.0.0.11/Streaming/Channels/101","target_fps":5,"every_n":6}'
+curl -s -X POST localhost:8090/api/zones -H 'content-type: application/json' \
+  -d '{"camera_id":"<id from the previous call>","name":"Lane","polygon":[[0.05,0.60],[0.95,0.62],[0.95,0.98],[0.05,0.98]]}'
+```
+
+Zone points are **normalized** (0..1), so the same definition works on a 720p preview and the 4 MP main stream.
+The worker picks the camera up within one poll (`CAMERA_POLL_S`, default 5 s) and you can keep the demo stack
+or drop the publishers with `docker compose stop publisher publisher2 publisher3 publisher4`.
+
+## Path B — bare metal (systemd)
+
+For a server where Docker is not allowed, or where the model should own the whole CPU.
+
+```bash
+sudo deploy/systemd/install.sh /home/b2/b2-intrusion-events
+sudo $EDITOR /etc/b2/api.env /etc/b2/worker.env       # API_BASE, MODEL, IMGSZ, API_TOKEN
+sudo systemctl status b2-api b2-worker --no-pager
+```
+
+Two units, not one: restarting detection must not take the console down. `b2-maintenance.timer` runs retention
+every six hours. The model path must point at a real file — `MODEL` is the variable, and the units are verified
+with `systemd-analyze verify` (see `docs/containers.md` for exactly what was and was not exercised).
+
+## Path C — Kubernetes
+
+```bash
+kind create cluster --config deploy/k8s/kind.yaml
+docker build -t b2-intrusion-events:dev -f app/Dockerfile .
+kind load docker-image b2-intrusion-events:dev --name b2
+kubectl -n b2 create secret generic b2-secret --from-literal=API_TOKEN= --from-literal=NOTIFY_WEBHOOK_URL=
+kubectl apply -k deploy/k8s
+kubectl -n b2 port-forward svc/b2-api 8090:80
+```
+
+One worker replica on purpose (two would detect the same frames twice), `ReadWriteOnce` state volume on purpose
+(SQLite has one writer), API at two replicas so a rollout does not blink the console. `deploy/k8s/demo.yaml` is
+the demo input and should be deleted on a real site. Details and the reasoning: `docs/containers.md`.
+
+## Configuration
+
+Everything is a variable in `.env.example`, with the reason written next to it; `tests/test_env_parity.py`
+fails if compose, the systemd examples and the code ever disagree. The ones that change behaviour:
+
+| variable | default | what it does |
+|---|---|---|
+| `IMGSZ` | 640 | inference size. 512 costs 25 % less CPU per detection (measured) |
+| `every_n` (per camera) | 6 | run the detector on every Nth frame. The single latency/CPU knob |
+| `CLIP_SECONDS` / `CLIP_WIDTH` | 4 / 512 | evidence clip length and width, encoded off the inference path |
+| `DECODE_THREADS` | 2 | FFmpeg threads per stream; raising it bought nothing and cost cores |
+| `API_TOKEN` | empty | empty disables auth (demo on a closed network); set it anywhere reachable |
+| `NOTIFY_TRANSPORT` | `log` | `log`, `webhook` or `kakao_work_webhook` |
+| `EVENT_RETENTION_DAYS` / `SNAPSHOT_…` / `CLIP_…` | 90 / 30 / 14 | retention per artefact, run by `maintenance` |
+
+## API
+
+`docs/openapi.json` is the contract and is generated from the code (`make openapi`), linted with Spectral and
+fuzzed with Schemathesis in CI. The shortest useful tour:
+
+```bash
+curl -s localhost:8090/api/cameras            # registry + connection state + read FPS
+curl -s "localhost:8090/api/events?limit=5"   # the event store, newest first
+curl -s localhost:8090/api/events/<id>/evidence
+curl -s localhost:8090/api/alerts             # what is wrong right now
+curl -s localhost:8090/api/metrics            # Prometheus text
+curl -s localhost:8090/api/debug/bundle -o bundle.tgz   # one tarball for a ticket, no secrets inside
+```
+
+An event carries `ts, camera_id, event_type, object_class, zone_id, confidence, frame_no, snapshot` plus
+`decision (enter|dwell|exit)`, `track_id`, `clip` and `evidence.reasons[]` — the last one is what makes an event
+explainable: it records which gate the detection passed (anchor inside the polygon, class allowed, frames over
+the threshold, verification confidence).
+
+## Measurements (all on this host, logs in `docs/logs/`)
+
+| what | number | how |
+|---|---|---|
+| YOLOv8n 640, 16 threads, idle host | 41.4 FPS (24.2 ms p50, 373 ms CPU-s/frame) | `bench/bench_ort.py`, 300 frames |
+| same, once the demo stack was also running | 15–23 FPS | the counter-example: load context is part of the number |
+| four channels, `every_n=6` | 10.97 of 16 cores, ~40 events / 30 s | `docker stats` + `cpu.stat` over 5 s |
+| four channels, `every_n` ignored (a bug) | 14.87 cores | the fix and the before/after: `docs/logs/every_n-*.log` |
+| detection → event row | 60–120 ms p50 per channel at `every_n=6` | `b2_channel_infer_ms` on the console |
+| container memory, 4 channels | 620–740 MB of a 1465 MB limit | `docker stats` |
+| channel loss → recovery | 63 s (18 s after the source returned) | `docs/logs/drill-channel-loss-*.log` |
+| OOM evidence chain | `OOMKilled=true exit=137`, boot-id chain, `ALERT_OOM_KILL` | `docs/logs/drill-oom-*.log` |
+
+GPU: none used, nothing allocated. A discrete GPU would move inference off the CPU entirely, which for four
+channels is the difference between 11 cores and ~2.
+
+## Tests and gates
+
+```bash
+make verify        # seven gates, one exit code: lint, unit tests, contract drift, Spectral,
+                   # Schemathesis, secret scan, compose validity
+make test          # pytest only
+make openapi       # regenerate docs/openapi.json from the code
+```
+
+58 unit tests, and the contract job in `.github/workflows/ci.yml` runs the same gates on every push.
+
+## When something looks wrong
+
+`docs/ops-runbook.md` is a symptom → activity code → first action table. `docs/incident-response.md` has the
+detection matrix with measured times, the triage tree and one playbook per alert. Every alert in the system has
+a code, a threshold and a recovery criterion, because "it felt slow" is not an incident.
+
+## Layout
+
+```
+app/b2/        api.py (FastAPI + console) · worker.py (detect loop) · detect/tracker/zones/verify.py
+                db.py (single writer) · notify.py (outbox) · maintenance.py (retention)
+app/web/        the console: one HTML file, one CSS file, one JS file, no build step
+bench/          throughput harness, the numbers in docs/measurements.md come from it
+deploy/         systemd units + install.sh · k8s manifests + kind config
+docs/           architecture · containers · ops-runbook · incident-response · measurements · logs/ · plans/
+scripts/        verify.sh · seed.sh · fetch_data.sh · openapi.sh · publish-file.sh · add-camera.sh
+tests/          58 tests: geometry, tracker, zones, verify, api contract, event ingest, env parity, notify
+```
+
+## Licence and acknowledgements
+
+MIT (see `LICENSE`). YOLOv8n weights via Ultralytics (AGPL-3.0 for the training code; the exported ONNX is used
+here only for inference), onnxruntime (MIT), FastAPI (MIT), mediamtx (MIT).
+Built as the answer to 

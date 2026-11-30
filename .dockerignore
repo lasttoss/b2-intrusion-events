@@ -1,11 +1,12 @@
-# Keep the build context small and reproducible: the image needs app/ only.
+# Keep the build context small and reproducible: the image needs app/ plus the one model it runs.
+# models/*.onnx is un-ignored below: 13 MB is a small price for an image that detects something on a machine
+# with no internet access.
 .git
 .github
 out
 data
 docs
 bench
-models
 tests
 *.md
 .env
@@ -14,3 +15,5 @@ tests
 __pycache__
 .pytest_cache
 .ruff_cache
+models/*
+!models/yolov8n_640.onnx

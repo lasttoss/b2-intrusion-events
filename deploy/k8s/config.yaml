@@ -1,0 +1,28 @@
+# Site configuration. This is the same set of variables as .env.example, minus the ones that only make sense
+# to compose. Values that must not live in git (API_TOKEN, NOTIFY_WEBHOOK_URL with its key) are in secret.yaml,
+# which the install step creates from deploy/k8s/secret.example.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: b2-config
+  namespace: b2
+data:
+  OUT_DIR: /out
+  DB_PATH: /out/b2.db
+  MODEL: /models/yolov8n_640.onnx
+  IMGSZ: "640"
+  CLIP_SECONDS: "4"
+  CLIP_FPS: "5"
+  CLIP_WIDTH: "512"
+  JPEG_QUALITY: "80"
+  DECODE_THREADS: "2"
+  EVENT_RETENTION_DAYS: "90"
+  SNAPSHOT_RETENTION_DAYS: "30"
+  CLIP_RETENTION_DAYS: "14"
+  ACTIVITY_RETENTION_DAYS: "7"
+  BACKUP_KEEP: "7"
+  NOTIFY_TRANSPORT: log
+  NOTIFY_COALESCE_SECONDS: "60"
+  NOTIFY_MAX_PER_DAY: "20"
+  NOTIFY_POLL_S: "5"
+  PUBLIC_BASE_URL: http://localhost:8090

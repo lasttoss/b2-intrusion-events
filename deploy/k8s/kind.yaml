@@ -1,0 +1,13 @@
+# The cluster used for the validation in docs/logs/path-c-kubernetes-*.log.
+# One node is enough to prove the manifests apply, the pods schedule, the volume attaches and the nodePort
+# answers. It is not a production topology and does not pretend to be.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: b2
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # nodePort 30090 (service b2-api-node) -> http://localhost:8095
+      - containerPort: 30090
+        hostPort: 8095
+        protocol: TCP

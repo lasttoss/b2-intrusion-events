@@ -1,0 +1,15 @@
+# Path B (bare metal) validation 2026-11-30T12:15:21+07:00
+## host processes: uvicorn b2.api on 127.0.0.1:8091 + python -m b2.worker analyse, no container for either
+## source: rtsp://127.0.0.1:8554/cam1 (mediamtx stays a container; the port is published)
+events: 3 with snapshot + clip (see below)
+40de9c9f327b4b2abdb87b899055f557.jpg
+42afb5c1de8b467c8652e535340a700b.jpg
+448fc35c302c498a8ee4ece9877f6da6.jpg
+1796015671.995-884024f6-729.mp4
+1796015673.249-884024f6-729.mp4
+1796015675.251-884024f6-743.mp4
+  enter truck 0.86 snap/8b6eebfc9b37469d8eb29cc18849b815.jpg clips/1796015719.282-884
+  enter car 0.65 snap/a748dd66dfa44c53825a78d3a7b3652c.jpg clips/1796015717.133-884
+  enter truck 0.89 snap/bb8bb4d15d4442038d75ca81fd8e79a7.jpg clips/1796015715.147-884
+## systemd units: syntax verified (systemd-analyze verify), install.sh is idempotent and needs root
+b2-worker.service: Command /opt/b2/.venv/bin/python is not executable: No such file or directory

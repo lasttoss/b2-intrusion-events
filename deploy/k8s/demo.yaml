@@ -1,0 +1,94 @@
+# Demo inputs: an RTSP relay plus two publishers looping the sample clips. Delete this file for a real site and
+# register the cameras instead -- nothing else in the cluster depends on it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: b2-rtsp
+  namespace: b2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: b2-rtsp}
+  template:
+    metadata:
+      labels: {app: b2-rtsp}
+    spec:
+      containers:
+        - name: mediamtx
+          image: bluenviron/mediamtx:1.11.3
+          ports:
+            - {name: rtsp, containerPort: 8554}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: b2-rtsp
+  namespace: b2
+spec:
+  selector: {app: b2-rtsp}
+  ports:
+    - {name: rtsp, port: 8554, targetPort: rtsp}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: b2-publisher-1
+  namespace: b2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: b2-publisher-1}
+  template:
+    metadata:
+      labels: {app: b2-publisher-1}
+    spec:
+      containers:
+        - name: publisher
+          image: b2-intrusion-events:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-m", "b2.worker", "publish"]
+          env:
+            - {name: SRC, value: /media/Road_2.mp4}
+            - {name: RTSP_URL, value: rtsp://b2-rtsp:8554/cam1}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: media, mountPath: /media, readOnly: true}
+      volumes:
+        # demo only: point this at wherever the sample clips live on the node (see README)
+        - name: media
+          hostPath: {path: /media, type: DirectoryOrCreate}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: b2-publisher-2
+  namespace: b2
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: b2-publisher-2}
+  template:
+    metadata:
+      labels: {app: b2-publisher-2}
+    spec:
+      containers:
+        - name: publisher
+          image: b2-intrusion-events:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-m", "b2.worker", "publish"]
+          env:
+            - {name: SRC, value: /media/cctv3.mp4}
+            - {name: RTSP_URL, value: rtsp://b2-rtsp:8554/cam2}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: media, mountPath: /media, readOnly: true}
+      volumes:
+        - name: media
+          hostPath: {path: /media, type: DirectoryOrCreate}

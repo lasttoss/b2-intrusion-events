@@ -1,0 +1,16 @@
+# Apply everything with: kubectl apply -k deploy/k8s
+#
+# secret.yaml is intentionally NOT listed: create it from secret.example.yaml first, so a fresh clone cannot
+# apply an empty token by accident and think it configured authentication.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: b2
+resources:
+  - namespace.yaml
+  - storage.yaml
+  - config.yaml
+  - api.yaml
+  - worker.yaml
+  - notifier.yaml
+  - maintenance.yaml
+  - demo.yaml

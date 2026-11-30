@@ -1,0 +1,52 @@
+# The detection worker. **One replica, deliberately.**
+#
+# Every replica would read the same camera list and run the detector on the same frames: two CPUs' worth of
+# work for one result, and two snapshots per event. Sharding cameras across workers is a change the code does
+# not make yet (a `WORKER_SHARD`/`WORKER_SHARDS` pair used to be documented in the systemd example and was
+# removed rather than left as a promise) -- so the honest manifest keeps one replica and the scaling section of
+# docs/architecture.md explains what has to change first.
+#
+# The worker never writes the database: it POSTs events and state to the API. That is why it can be restarted
+# at any time without corrupting anything, and why the volume is mounted read-write only for snapshots/clips.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: b2-worker
+  namespace: b2
+spec:
+  replicas: 1
+  # Recreate, not RollingUpdate: two workers must never run at once, even for the seconds a rollout takes.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: b2-worker}
+  template:
+    metadata:
+      labels: {app: b2-worker}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: worker
+          image: b2-intrusion-events:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-m", "b2.worker", "analyse"]
+          envFrom:
+            - configMapRef: {name: b2-config}
+            - secretRef: {name: b2-secret}
+          env:
+            - name: API_BASE
+              value: http://b2-api
+          resources:
+            requests: {cpu: "2", memory: 1Gi}
+            # the model plus four decoders lives here; the OOM evidence chain documented in
+            # docs/incident-response.md is what this limit is sized against
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - {name: state, mountPath: /out}
+      volumes:
+        - name: state
+          persistentVolumeClaim: {claimName: b2-state}

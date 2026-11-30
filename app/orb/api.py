@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Path as PathParam, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .db import Store
 
@@ -261,12 +261,23 @@ class CameraPatch(BaseModel):
 
 
 class ZoneIn(BaseModel):
+    """A region of interest. Coordinates are normalized (0..1), which is why one zone definition works on a
+    720p preview and a 4 MP main stream from the same camera."""
     camera_id: str
-    name: str
-    polygon: list[list[float]]
-    min_frames: int = 3
-    dwell_s: float = 3.0
-    cooldown_s: float = 8.0
+    name: str = Field(min_length=1, max_length=64)
+    # each point is [x, y] in 0..1; three points is the minimum that can enclose an area
+    polygon: list[list[float]] = Field(min_length=3, max_length=64)
+    min_frames: int = Field(3, ge=1, le=120)
+    dwell_s: float = Field(3.0, ge=0, le=3600)
+    cooldown_s: float = Field(8.0, ge=0, le=3600)
+
+    @field_validator("polygon")
+    @classmethod
+    def _points_are_normalized(cls, v: list[list[float]]) -> list[list[float]]:
+        for point in v:
+            if len(point) != 2 or any(not (0.0 <= c <= 1.0) for c in point):
+                raise ValueError("each point must be [x, y] with both coordinates in 0..1")
+        return v
 
 
 class EventIn(BaseModel):
@@ -669,7 +680,8 @@ def list_zones(camera_id: str | None = None):
 
 @app.post("/api/zones", status_code=201, tags=["zones"], responses=NOT_FOUND_OR_BAD_BODY)
 def create_zone(payload: ZoneIn):
-    """Add a RoI to a camera: a polygon in pixel coordinates plus min_frames, dwell_s and cooldown_s."""
+    """Add a RoI to a camera. Polygon points are **normalized** (0..1 of width and height), so a zone survives a
+    resolution change; min_frames, dwell_s and cooldown_s decide how patient the state machine is."""
     if not store.get_camera(payload.camera_id):
         raise HTTPException(404, "camera not found")
     if len(payload.polygon) < 3:

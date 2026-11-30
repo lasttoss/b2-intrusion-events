@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: b2-notifier
+  namespace: b2
+spec:
+  # One replica: the outbox is polled, and two pollers would race for the same rows (the API's record_delivery
+  # is what keeps that safe, but there is nothing to gain from racing).
+  replicas: 1
+  selector:
+    matchLabels: {app: b2-notifier}
+  template:
+    metadata:
+      labels: {app: b2-notifier}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001}
+      containers:
+        - name: notifier
+          image: b2-intrusion-events:dev
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-m", "b2.notify"]
+          envFrom:
+            - configMapRef: {name: b2-config}
+            - secretRef: {name: b2-secret}
+          env:
+            - name: API_BASE
+              value: http://b2-api
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}

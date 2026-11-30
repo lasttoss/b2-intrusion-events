@@ -1,0 +1,40 @@
+# Retention and backup, once every six hours. A CronJob rather than a sidecar loop so a failed pass is visible
+# as a failed Job with its logs, and so nothing runs while the cluster is idle.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: b2-maintenance
+  namespace: b2
+spec:
+  schedule: "15 */6 * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+          containers:
+            - name: maintenance
+              image: b2-intrusion-events:dev
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "-m", "b2.maintenance", "--once"]
+              envFrom:
+                - configMapRef: {name: b2-config}
+                - secretRef: {name: b2-secret}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {memory: 512Mi}
+              volumeMounts:
+                - {name: state, mountPath: /out}
+          volumes:
+            - name: state
+              persistentVolumeClaim: {claimName: b2-state}

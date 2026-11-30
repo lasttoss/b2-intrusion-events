@@ -57,7 +57,9 @@ services:
     volumes: ["${DEMO_DATA_DIR:-./data}:/data:ro"]
 
   api:
-    build: ./app
+    build:
+      context: .
+      dockerfile: app/Dockerfile
     image: ${IMAGE:-b2-intrusion-events:dev}
     restart: unless-stopped
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
