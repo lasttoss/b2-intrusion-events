@@ -1,0 +1,44 @@
+# Monitoring overlay: Prometheus + Grafana on top of the main compose file. Nothing else depends on it, and the
+# main file keeps the same two services commented out so this stays the only copy that can drift.
+#
+#   docker compose -f compose.yaml -f deploy/monitor/compose.monitor.yaml up -d
+#   make monitor            # the same command
+#
+# Grafana arrives with the data source and the "B2 — intrusion events overview" dashboard already provisioned,
+# so there is nothing to click: http://localhost:3000 (anonymous viewer, no password on a demo box).
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    mem_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
+    ports: ["${PROMETHEUS_PORT:-9091}:9090"]
+    volumes:
+      - ./deploy/monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitor/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prom-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+    depends_on: [api]
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    restart: unless-stopped
+    mem_limit: ${GRAFANA_MEM_LIMIT:-256m}
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # a demo box on a closed network: the dashboard is read-only anyway
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/b2-overview.json
+    volumes:
+      - ./deploy/monitor/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitor/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus]
+
+volumes:
+  prom-data:
+  grafana-data:

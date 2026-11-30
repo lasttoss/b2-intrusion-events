@@ -1,0 +1,29 @@
+=== helm chart with monitoring on, 2026-11-30T16:10:54Z ===
+--- pods
+NAME                             READY   STATUS    RESTARTS   AGE
+b2-api-7568488c99-4gc2d          1/1     Running   0          62s
+b2-api-7568488c99-zprjk          1/1     Running   0          62s
+b2-grafana-8b8bb9c75-hxgsq       1/1     Running   0          62s
+b2-notifier-6c9d96777b-kj2pk     1/1     Running   0          62s
+b2-prometheus-66677b477b-6n4qz   1/1     Running   0          62s
+b2-worker-7c494bf559-4vnqx       1/1     Running   0          62s
+--- prometheus rules + target
+{"status":"success","data":{"groups":[{"name":"b2-channels","file":"/etc/prometheus/alerts.yml","rules":[{"state":"inactive","name":"ALERT_CHANNEL_DOWN","query":"b2_channel_up == 0","duration":30,"kee
+target b2-api up
+--- grafana: health, provisioned datasource, provisioned dashboard
+{
+  "database": "ok",
+  "version": "11.2.2",
+  "commit": "dbf571744d7dd2276e3198b54330e5a561b83953"
+}
+[]
+[]
+--- after fixing the provisioning mount path
+[{"id":1,"uid":"prometheus","orgId":1,"name":"Prometheus","type":"prometheus","typeName":"Prometheus","typeLogoUrl":"public/app/plugins/datasource/prometheus/img/prometheus_logo.svg","access":"proxy",
+[{"id":2,"uid":"b2-overview","title":"B2 — intrusion events overview","uri":"db/b2-e28094-intrusion-events-overview","url":"/d/b2-overview/b2-e28094-intrusion-events-overview","slug":"","type":"dash-db","tags":["b2","r
+b2-api-7568488c99-4gc2d          1/1     Running   0          107s
+b2-api-7568488c99-zprjk          1/1     Running   0          107s
+b2-grafana-9d77d4f84-6trdt       1/1     Running   0          26s
+b2-notifier-6c9d96777b-kj2pk     1/1     Running   0          107s
+b2-prometheus-66677b477b-6n4qz   1/1     Running   0          107s
+b2-worker-7c494bf559-4vnqx       1/1     Running   0          107s

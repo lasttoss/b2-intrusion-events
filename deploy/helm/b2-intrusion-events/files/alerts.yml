@@ -1,0 +1,127 @@
+# Prometheus alert rules for the codes `app/b2/api.py :: evaluate_slo` can emit.
+#
+# Every expression below reads a metric that `/api/metrics` actually emits today; the comment on each rule
+# names that metric and the in-app rule it mirrors. The in-app watcher stays authoritative on a box with no
+# monitoring stack installed — this file is what makes the same thresholds leave the box.
+#
+# Two deliberate omissions:
+#   * `NOTIFY_DEAD` has no time-series: it is a row state in the SQLite outbox (`/api/notify/stats`), not a
+#     number a scraper can watch. It is reported through the activity log and the events themselves are never lost.
+#   * `ALERT_DISK_*` is measured by the maintenance service (activity row) and re-derived here from the same
+#     volume through `b2_disk_used_pct`, so the two paths cannot disagree about what "full" means.
+groups:
+  - name: b2-channels
+    rules:
+      # metric: b2_channel_up{camera} (1 when the decoder is delivering frames)
+      # in-app: ALERT_CHANNEL_DOWN, no frame for 30 s on an enabled camera
+      - alert: ALERT_CHANNEL_DOWN
+        expr: b2_channel_up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "channel {{ $labels.camera }} is delivering no frames"
+          description: "b2_channel_up=0 for 30 s; the decoder stopped or the source died (playbook P1)."
+
+      # metric: b2_channel_restarts_total{camera} (restart counter reported by the reader)
+      # in-app: ALERT_CHANNEL_FLAPPING counts CHANNEL_OPEN_FAILED rows in 10 min; this is the restart proxy,
+      # which is the closest number the scraper can see (the failed-open count is not exported as a series).
+      - alert: ALERT_CHANNEL_FLAPPING
+        expr: delta(b2_channel_restarts_total[10m]) >= 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "channel {{ $labels.camera }} restarted 3+ times in 10 min"
+          description: "A flapping source, not a slow worker. Fix the source (playbook P2)."
+
+      # metric: b2_channel_infer_ms{camera} (p50 inference time the worker reports)
+      # in-app: ALERT_INFER_SLOW, p50 above 150 ms
+      - alert: ALERT_INFER_SLOW
+        expr: b2_channel_infer_ms > 150
+        for: 20s
+        labels:
+          severity: warning
+        annotations:
+          summary: "inference p50 {{ $value }} ms on {{ $labels.camera }}"
+          description: "Raise every_n for this camera, or drop IMGSZ to 512, then re-measure (playbook P3)."
+
+  - name: b2-worker
+    rules:
+      # metric: b2_worker_up (1 when the last heartbeat is younger than 15 s)
+      # in-app: ALERT_WORKER_SILENT
+      - alert: ALERT_WORKER_SILENT
+        expr: b2_worker_up == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "the worker has not sent a heartbeat"
+          description: "Killed, crashed or stopped; read the boot-id chain (playbook P4)."
+
+      # metric: b2_worker_memory_pct (used_pct from the container's own cgroup)
+      # in-app: ALERT_MEMORY_PRESSURE at 85 % (warning) and 95 % (critical)
+      - alert: ALERT_MEMORY_PRESSURE
+        expr: b2_worker_memory_pct >= 85 < 95
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "worker memory at {{ $value }}% of its limit"
+          description: "The leading indicator before an OOM kill; lower CLIP_SECONDS or IMGSZ (playbook P5)."
+
+      - alert: ALERT_MEMORY_PRESSURE
+        expr: b2_worker_memory_pct >= 95
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "worker memory at {{ $value }}% of its limit"
+          description: "An OOM kill is imminent; the cgroup limit is what turns it into a container event."
+
+      # metric: b2_worker_oom_kills_total (cgroup memory.events oom_kill as last reported)
+      # in-app: ALERT_OOM_KILL
+      - alert: ALERT_OOM_KILL
+        expr: increase(b2_worker_oom_kills_total[10m]) > 0
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "the kernel killed the worker container (OOM)"
+          description: "Check `docker inspect -f '{{.State.OOMKilled}}'` and the boot-id chain (playbook P5)."
+
+  - name: b2-pipeline
+    rules:
+      # metric: b2_events_total (sum of stored events) + b2_channel_up
+      # in-app: ALERT_NO_EVENTS, channels connected and zero events for 10 min
+      - alert: ALERT_NO_EVENTS
+        expr: sum(b2_channel_up) > 0 and delta(b2_events_total[10m]) <= 0
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $value }} channel(s) up but no new events for 10 min"
+          description: "The polygon no longer sits on the lane, or the class filter changed (playbook P6)."
+
+  - name: b2-disk
+    rules:
+      # metric: b2_disk_used_pct{volume="out"} (filesystem behind the /out volume)
+      # in-app: ALERT_DISK_WARN written by b2.maintenance at DISK_WARN_PCT (85 %)
+      - alert: ALERT_DISK_WARN
+        expr: b2_disk_used_pct{volume="out"} >= 85 < 95
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "the /out volume is {{ $value }}% full"
+          description: "Retention runs every 6 h; shorten SNAPSHOT/CLIP retention before the crit threshold (P7)."
+
+      # in-app: ALERT_DISK_CRIT written by b2.maintenance at DISK_CRIT_PCT (95 %)
+      - alert: ALERT_DISK_CRIT
+        expr: b2_disk_used_pct{volume="out"} >= 95
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "the /out volume is {{ $value }}% full"
+          description: "Writes and retention will fail; free space now (playbook P7)."

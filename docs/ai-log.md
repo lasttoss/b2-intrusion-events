@@ -88,6 +88,12 @@ is still terminating. Now annotated `helm.sh/resource-policy: keep`, verified by
 claim stay `Bound` while the pods came back `1/1 Running` and `/healthz` answered 200
 (`docs/logs/path-c-helm-20261130.log`).
 
+Third, in the same family and only visible with `kubectl exec`: Grafana came up `1/1 Running`, reported
+`/api/health ok`, and provisioned **nothing** — a ConfigMap volume is a flat directory, so
+`/etc/grafana/provisioning` received `datasource.yml` instead of `datasources/prometheus.yml`. Two ConfigMaps with
+explicit `items` paths fixed it, and the check is `/api/datasources` returning the Prometheus entry, not the pod
+being green.
+
 The pattern from §5 repeated exactly: **the templates passed every check that did not require a cluster.** What
 caught it was `helm install --wait` failing, `kubectl logs` naming a module, and a `create job --from=cronjob` that
 returned `unrecognized arguments`.

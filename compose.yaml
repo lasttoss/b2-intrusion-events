@@ -164,38 +164,50 @@ services:
       retries: 3
       start_period: 60s
 
-  # ------------------------------------------------------------------ monitor (optional)
-  # `docker compose --profile monitor up -d` starts Prometheus; it is off by default so a demo box has no
-  # extra 200 MB of containers. The rules are deploy/monitor/alerts.yml, the scrape target is `api:8080`
-  # inside the compose network, and every alert name there is a code the API itself can emit.
-  prometheus:
-    image: prom/prometheus:v2.55.1
-    profiles: ["monitor"]
-    restart: unless-stopped
-    mem_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
-    ports: ["${PROMETHEUS_PORT:-9091}:9090"]
-    volumes:
-      - ./deploy/monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./deploy/monitor/alerts.yml:/etc/prometheus/alerts.yml:ro
-      - prom-data:/prometheus
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
-    depends_on: [api]
-
-  # Grafana is optional on top: an empty data source is less useful than the Prometheus UI on :9091, so it is
-  # a second profile (`--profile monitor --profile grafana`) and never pulled by a plain `--profile monitor`.
-  grafana:
-    image: grafana/grafana:11.2.2
-    profiles: ["grafana"]
-    restart: unless-stopped
-    mem_limit: ${GRAFANA_MEM_LIMIT:-256m}
-    ports: ["${GRAFANA_PORT:-3000}:3000"]
-    volumes:
-      - grafana-data:/var/lib/grafana
-    depends_on: [prometheus]
+  # ---------------------------------------------------------------- monitoring (optional, off by default)
+  # Prometheus scrapes api:8080/api/metrics inside the network and evaluates deploy/monitor/alerts.yml; Grafana
+  # comes up with the data source and the "B2 — intrusion events overview" dashboard already provisioned.
+  #
+  # Two ways to get them, same objects:
+  #   make monitor                                                      # overlay file, no editing
+  #   docker compose -f compose.yaml -f deploy/monitor/compose.monitor.yaml up -d
+  # ...or uncomment the two services below and `docker compose up -d` — the volumes they use are already declared
+  # at the bottom of this file. The overlay in deploy/monitor/ is the copy that is actually tested; the comment
+  # block here exists so nobody has to go looking for it.
+  #
+  # prometheus:
+  #   image: prom/prometheus:v2.55.1
+  #   restart: unless-stopped
+  #   mem_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
+  #   ports: ["${PROMETHEUS_PORT:-9091}:9090"]
+  #   volumes:
+  #     - ./deploy/monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  #     - ./deploy/monitor/alerts.yml:/etc/prometheus/alerts.yml:ro
+  #     - prom-data:/prometheus
+  #   command:
+  #     - --config.file=/etc/prometheus/prometheus.yml
+  #     - --storage.tsdb.path=/prometheus
+  #     - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+  #   depends_on: [api]
+  #
+  # grafana:
+  #   image: grafana/grafana:11.2.2
+  #   restart: unless-stopped
+  #   mem_limit: ${GRAFANA_MEM_LIMIT:-256m}
+  #   ports: ["${GRAFANA_PORT:-3000}:3000"]
+  #   environment:
+  #     GF_AUTH_ANONYMOUS_ENABLED: "true"      # demo box on a closed network; the dashboard is read-only anyway
+  #     GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+  #     GF_AUTH_DISABLE_LOGIN_FORM: "true"
+  #     GF_USERS_ALLOW_SIGN_UP: "false"
+  #     GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/b2-overview.json
+  #   volumes:
+  #     - ./deploy/monitor/grafana/provisioning:/etc/grafana/provisioning:ro
+  #     - ./deploy/monitor/grafana/dashboards:/var/lib/grafana/dashboards:ro
+  #     - grafana-data:/var/lib/grafana
+  #   depends_on: [prometheus]
 
 volumes:
+  # kept here rather than in the overlay so the commented monitoring services above work when uncommented
   prom-data:
   grafana-data:

@@ -164,19 +164,30 @@ An event carries `ts, camera_id, event_type, object_class, zone_id, confidence, 
 explainable: it records which gate the detection passed (anchor inside the polygon, class allowed, frames over
 the threshold, verification confidence).
 
-## Monitoring (optional, one profile)
+## Monitoring (optional, off by default)
 
-`/api/metrics` is always on; the Prometheus that scrapes it is not, because a demo box should not carry 200 MB
-of containers it never looks at. Start it when you want the numbers over time and the rules evaluated:
+`/api/metrics` is always on; Prometheus and Grafana are not, because a demo box should not carry 700 MB of
+containers nobody looks at. One command turns both on:
 
 ```bash
-make monitor            # docker compose --profile monitor up -d prometheus
-open http://localhost:9091          # targets, rules, alerts, graph — no Grafana needed
-curl -s localhost:9091/api/v1/rules | jq '.data.groups[].rules[].name'
+make monitor     # prometheus :9091   grafana :3000 (dashboard already provisioned)
+make monitor-off # stop them, keep their volumes
 ```
 
-Verified on this host: target `b2-api` **up**, 31 series from `api:8080/api/metrics`, **4 groups / 10 rules**
-loaded from `deploy/monitor/alerts.yml`.
+Same objects without the make target: `docker compose -f compose.yaml -f deploy/monitor/compose.monitor.yaml
+up -d`, or uncomment the two services sitting commented in `compose.yaml` and run `docker compose up -d`.
+Grafana opens on the **B2 — intrusion events overview** dashboard with the data source already wired, read-only
+and without a login on a closed network (`docs/demo/shot-grafana.png` is that page, from this host).
+
+![Grafana dashboard: events per minute, channels up, worker seen, inference latency per channel, read FPS,
+disk used, worker memory, active alerts](docs/demo/shot-grafana.png)
+
+**Figure 2** — Eight panels over real metrics from the four-channel run: 63 events/min, 4/4 channels up, 38–51 ms
+inference, 39 % disk.
+
+Verified on this host: Prometheus target `b2-api` **up**, 31 series, **4 groups / 10 rules** loaded from
+`deploy/monitor/alerts.yml`; Grafana `11.2.2` serving `/api/health` `ok` with the dashboard and data source
+provisioned from file.
 
 | group | rules | what firing means |
 |---|---|---|
@@ -186,8 +197,9 @@ loaded from `deploy/monitor/alerts.yml`.
 | `b2-disk` | `ALERT_DISK_WARN`, `ALERT_DISK_CRIT` | clip retention is losing the race against ingest (85 % / 95 %) |
 
 Every alert name is the same code the API emits in `/api/alerts`, so a page, a log line and a rule all say
-`ALERT_CHANNEL_DOWN` and nothing has to be translated. Grafana is a second, separate profile
-(`--profile monitor --profile grafana`, empty data source on purpose) and is not required to see anything.
+`ALERT_CHANNEL_DOWN` and nothing has to be translated. On Kubernetes the same stack is
+`--set monitoring.prometheus.enabled=true --set monitoring.grafana.enabled=true`; it is off in `values.yaml` for
+the same reason it is off here.
 
 ## Measurements (all on this host, logs in `docs/logs/`)
 

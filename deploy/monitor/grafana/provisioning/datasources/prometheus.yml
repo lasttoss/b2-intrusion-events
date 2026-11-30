@@ -1,0 +1,11 @@
+# Grafana comes up already pointing at the Prometheus of this stack, so a fresh `up` shows graphs instead of an
+# empty data-source page. Nothing to click, nothing to add by hand.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

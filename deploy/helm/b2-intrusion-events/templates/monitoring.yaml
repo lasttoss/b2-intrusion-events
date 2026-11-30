@@ -1,0 +1,270 @@
+{{- if .Values.monitoring.prometheus.enabled }}
+{{- $full := include "b2.fullname" . -}}
+# Prometheus scrapes the API inside the cluster, never through the published port, so moving the console port
+# does not break monitoring. The rules are the same file the compose stack mounts (files/alerts.yml), and every
+# alert name in it is a code the API itself emits in /api/alerts.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-prometheus-config
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    rule_files:
+      - /etc/prometheus/alerts.yml
+    scrape_configs:
+      - job_name: b2-api
+        metrics_path: /api/metrics
+        static_configs:
+          - targets: ["{{ $full }}-api:{{ .Values.service.port }}"]
+            labels:
+              instance: b2-api
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-prometheus-alerts
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+data:
+  alerts.yml: |
+{{ .Files.Get "files/alerts.yml" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-prometheus
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $full }}-prometheus
+  template:
+    metadata:
+      labels:
+        app: {{ $full }}-prometheus
+        app.kubernetes.io/component: monitoring
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+      containers:
+        - name: prometheus
+          image: {{ .Values.monitoring.prometheus.image }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ .Values.monitoring.prometheus.retention }}
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.monitoring.prometheus.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+            - name: alerts
+              mountPath: /etc/prometheus/alerts.yml
+              subPath: alerts.yml
+            - name: data
+              mountPath: /prometheus
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-prometheus-config
+        - name: alerts
+          configMap:
+            name: {{ $full }}-prometheus-alerts
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-prometheus
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+spec:
+  selector:
+    app: {{ $full }}-prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+{{- end }}
+{{- if .Values.monitoring.grafana.enabled }}
+{{- $full := include "b2.fullname" . -}}
+---
+# Grafana with the data source and the dashboard already provisioned: open it and the graphs are there, no
+# clicking. The dashboard JSON is the same file the compose stack mounts (files/b2-overview.json).
+# Two ConfigMaps, not one: Grafana reads /etc/grafana/provisioning/<kind>/, and a ConfigMap volume is a flat
+# directory unless every key is given an explicit path. Getting this wrong produces a Grafana that starts, reports
+# healthy, and provisions nothing.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-grafana-datasources
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+data:
+  prometheus.yml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ $full }}-prometheus:9090
+        isDefault: true
+        editable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-grafana-dashboard-provider
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+data:
+  b2.yml: |
+    apiVersion: 1
+    providers:
+      - name: b2
+        orgId: 1
+        folder: B2
+        type: file
+        disableDeletion: false
+        allowUiUpdates: false
+        options:
+          path: /var/lib/grafana/dashboards
+          foldersFromFilesStructure: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-grafana-dashboards
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+data:
+  b2-overview.json: |
+{{ .Files.Get "files/b2-overview.json" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-grafana
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ $full }}-grafana
+  template:
+    metadata:
+      labels:
+        app: {{ $full }}-grafana
+        app.kubernetes.io/component: monitoring
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+      containers:
+        - name: grafana
+          image: {{ .Values.monitoring.grafana.image }}
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            {{- if .Values.monitoring.grafana.anonymous }}
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: "true"
+            - name: GF_AUTH_ANONYMOUS_ORG_ROLE
+              value: Viewer
+            - name: GF_AUTH_DISABLE_LOGIN_FORM
+              value: "true"
+            {{- end }}
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+              value: /var/lib/grafana/dashboards/b2-overview.json
+            {{- with .Values.monitoring.grafana.adminPassword }}
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              value: {{ . | quote }}
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.monitoring.grafana.resources | nindent 12 }}
+          volumeMounts:
+            - name: datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/grafana
+      volumes:
+        - name: datasources
+          configMap:
+            name: {{ $full }}-grafana-datasources
+        - name: dashboard-provider
+          configMap:
+            name: {{ $full }}-grafana-dashboard-provider
+        - name: dashboards
+          configMap:
+            name: {{ $full }}-grafana-dashboards
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-grafana
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: monitoring
+spec:
+  selector:
+    app: {{ $full }}-grafana
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+{{- end }}

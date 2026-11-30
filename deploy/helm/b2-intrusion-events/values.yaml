@@ -171,6 +171,35 @@ demo:
     - name: cam2
       source: /media/cctv3.mp4
 
+
+# -- Optional monitoring. Off by default for the same reason it is off in compose: a demo box should not carry
+# 700 MB of containers nobody looks at. Flip `enabled` to true and `helm upgrade` installs Prometheus scraping
+# `<release>-api:8080/api/metrics`, plus Grafana with the data source and the B2 dashboard already provisioned.
+monitoring:
+  prometheus:
+    enabled: false
+    image: prom/prometheus:v2.55.1
+    retention: 15d
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 512Mi
+  grafana:
+    enabled: false
+    image: grafana/grafana:11.2.2
+    # -- Read-only anonymous viewer: on a closed demo network a login page is a step with no owner. Set this to
+    # false and provide `adminPassword` when the cluster is reachable.
+    anonymous: true
+    adminPassword: ""
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+
 nodeSelector: {}
 tolerations: []
 affinity: {}

@@ -1,4 +1,4 @@
-.PHONY: openapi report verify image deploy help venv test cov lint hooks ai-review ai-review-branch up down seed data models clean
+.PHONY: openapi report verify image deploy help venv test cov lint hooks ai-review ai-review-branch up down seed data models clean monitor monitor-off chart chart-demo
 
 SHELL := /bin/bash
 VENV  ?= .venv
@@ -30,14 +30,13 @@ data:  ## put the four demo clips in ./data (DATA_ZIP=Video_BE.zip, or ARGS="--f
 models:  ## export the four ONNX sizes with ultralytics (needs torch; the 640 model is committed)
 	@./scripts/fetch_models.sh
 
-monitor:  ## optional Prometheus in front of /api/metrics (UI on :9091)
-	docker compose --profile monitor up -d prometheus
-	@printf 'prometheus: http://localhost:%s\n' "$${PROMETHEUS_PORT:-9091}"
+monitor:  ## optional Prometheus + Grafana on top of the running stack (:9091 metrics, :3000 dashboards)
+	docker compose -f compose.yaml -f deploy/monitor/compose.monitor.yaml up -d prometheus grafana
+	@printf 'prometheus: http://localhost:%s\ngrafana:    http://localhost:%s  (dashboard "B2 - intrusion events overview")\n' \
+		"$${PROMETHEUS_PORT:-9091}" "$${GRAFANA_PORT:-3000}"
 
-clean:  ## wipe generated state: stop the stack, empty ./out, keep the volume source in git
-	@docker compose --profile multi down 2>/dev/null || true
-	@rm -rf out && mkdir -p out && touch out/.gitkeep
-	@echo "state wiped: ./out is empty again"
+monitor-off:  ## stop and remove the monitoring containers (keeps their volumes)
+	docker compose -f compose.yaml -f deploy/monitor/compose.monitor.yaml rm -sf prometheus grafana
 
 chart:  ## lint and render the helm chart (no cluster needed)
 	helm lint deploy/helm/b2-intrusion-events
@@ -45,6 +44,11 @@ chart:  ## lint and render the helm chart (no cluster needed)
 
 chart-demo:  ## render every optional object too (demo inputs, HPA, PDB)
 	helm template b2 deploy/helm/b2-intrusion-events -n b2 --set demo.enabled=true --set autoscaling.enabled=true --set podDisruptionBudget.enabled=true > /dev/null && echo "template (all options): ok"
+
+clean:  ## wipe generated state: stop the stack, empty ./out, keep the volume source in git
+	@docker compose --profile multi down 2>/dev/null || true
+	@rm -rf out && mkdir -p out && touch out/.gitkeep
+	@echo "state wiped: ./out is empty again"
 
 image:  ## build the docker image locally (tag: b2-intrusion-events:dev)
 	@docker build -t b2-intrusion-events:dev -f app/Dockerfile .

@@ -20,6 +20,7 @@ helm install b2 deploy/helm/b2-intrusion-events -n b2 --create-namespace \
 | `config.*_RETENTION_DAYS` | 90/30/7/7 | the disk budget, set in `app/b2/maintenance.py` |
 | `demo.enabled` | `false` | loops sample clips through a mediamtx sidecar; off for a real site |
 | `nodePort.enabled` | `true` | turn off once an Ingress fronts the API |
+| `monitoring.prometheus.enabled` / `monitoring.grafana.enabled` | `false` | flip both and `helm upgrade` adds Prometheus scraping `<release>-api:8080/api/metrics` plus Grafana with the data source and the B2 dashboard already provisioned |
 
 ## What the chart refuses to make configurable
 
@@ -47,6 +48,14 @@ Second, and fixed everywhere: the CronJob command was `python3 -m b2.maintenance
 `--once` has never existed — the job failed at every tick, and `docs/ops-runbook.md` and
 `docs/incident-response.md` told a human to type the same broken command during an incident. One pass is the
 default; `tests/test_maintenance.py` now pins both directions.
+
+Monitoring on this chart was verified the same way: `--set monitoring.prometheus.enabled=true --set
+monitoring.grafana.enabled=true`, six pods `Running`, Prometheus `4 groups / 10 rules` and target `b2-api up`,
+Grafana serving `/api/health` `ok` with both data source and dashboard provisioned
+(`docs/logs/path-c-helm-monitoring-20261130.log`). One bug only the cluster showed: Grafana was healthy and
+provisioned nothing, because a ConfigMap volume is a flat directory — `/etc/grafana/provisioning` got
+`datasource.yml`, not `datasources/prometheus.yml`. Two ConfigMaps with explicit `items` paths now, and the
+`/api/datasources` response is the check, not the pod being `Running`.
 
 ## Troubleshooting
 
