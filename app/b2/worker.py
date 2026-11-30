@@ -57,6 +57,32 @@ MEMORY_PRESSURE_MB = int(os.getenv("MEMORY_PRESSURE_MB", "0"))   # drill only
 
 
 # ------------------------------------------------------------------ frame write
+def transcode_to_h264(path: str, timeout: float = 60.0) -> bool:
+    """Re-encode the clip to H.264 so a browser can actually play it.
+
+    `cv2.VideoWriter` with the "mp4v" fourcc is the only encoder OpenCV ships reliably, and Chromium decodes
+    none of it: the console's <video> element showed a black box at 0:00, which is how a working clip looks
+    like a broken feature. The transcode is one ffmpeg call on a 4 s 512-wide file -- a few hundred ms on the
+    writer thread, off the inference path -- and a failure keeps the original file rather than dropping the event.
+    """
+    tmp = f"{path}.h264.mp4"
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", path, "-an",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+             "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp],
+            check=True, capture_output=True, timeout=timeout)
+        os.replace(tmp, path)
+        return True
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[snapshot] h264 transcode failed for {path}: {exc}", flush=True)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return False
+
+
 class SnapshotWriter(threading.Thread):
     """Encodes and POSTs snapshots so JPEG work never blocks inference."""
 
@@ -90,6 +116,10 @@ class SnapshotWriter(threading.Thread):
                     for f in clip_frames:
                         vw.write(f)
                     vw.release()
+                    if not transcode_to_h264(path):
+                        post_activity(self.client, "warn", "CLIP_NOT_PLAYABLE",
+                                      "clip kept as mp4v: browsers cannot decode it",
+                                      payload.get("camera_id"), {"path": path})
                     payload["clip"] = f"clips/{name}"
                 else:
                     post_activity(self.client, "warn", "CLIP_WRITE_FAILED",

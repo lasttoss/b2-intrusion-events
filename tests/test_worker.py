@@ -547,3 +547,48 @@ def test_publish_stream_copies_when_the_source_width_is_aligned(worker, monkeypa
     monkeypatch.setattr(worker.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="1280,720\n"))
     worker.publish()
     assert "copy" in seen["cmd"] and "libx264" not in seen["cmd"]
+
+
+def test_the_clip_the_writer_produces_is_playable_in_a_browser(tmp_path, monkeypatch):
+    """A clip Chromium refuses to decode is a feature that looks broken.
+
+    `cv2.VideoWriter("mp4v")` writes MPEG-4 part 2, which no current browser plays. The writer therefore
+    re-encodes to H.264; this test reads the produced file back and fails if the codec regressed.
+    """
+    import shutil
+    import subprocess
+
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg is not installed")
+
+    from b2 import worker as worker_mod
+
+    clip_dir = tmp_path / "clips"
+    clip_dir.mkdir()
+    monkeypatch.setattr(worker_mod, "CLIP_DIR", str(clip_dir))
+
+    posted: list[dict] = []
+
+    class FakeClient:
+        def post(self, url, json=None, timeout=None, headers=None):
+            posted.append(json or {})
+            return type("R", (), {"status_code": 201})()
+
+    writer = worker_mod.SnapshotWriter(FakeClient())
+    writer.start()
+    frames = [np.full((96, 128, 3), 60 + i, dtype=np.uint8) for i in range(4)]
+    base = {"ts": 1700000000.5, "camera_id": "camera-1", "track_id": 7,
+            "event_type": "enter", "object_class": "person", "confidence": 0.9}
+    writer.submit(frames[0], base, frames)
+    for _ in range(50):
+        if posted:
+            break
+        import time as _time
+        _time.sleep(0.1)
+    assert posted, "the writer posted nothing"
+    clip = posted[-1]["clip"]
+    path = clip_dir / pathlib.Path(clip).name
+
+    probe = subprocess.run(
+        ["ffmpeg", "-i", str(path)], capture_output=True, text=True)
+    assert "Video: h264" in probe.stderr, probe.stderr[-400:]

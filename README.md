@@ -18,7 +18,7 @@ RTSP sources ──► worker (decode · YOLOv8n · track · RoI state machine �
 
 ## See it before installing it
 
-`docs/demo/console-demo.mp4` (89 s, recorded from a real run with four channels) shows the console end to end:
+`docs/demo/console-demo.mp4` (85 s, recorded from a real run with four channels) shows the console end to end:
 live tiles, the event table filling, one event opened with its annotated snapshot, four-second clip and JSON,
 the filters, the alert banner with the activity ledger, and the same data over the API. It is recorded by
 `scripts/demo-video.py` driving a real browser against a running stack — not a slideshow, and not a mock.

@@ -44,12 +44,18 @@ def main() -> int:
         row.wait_for(timeout=60_000)
         row.click()
         page.wait_for_selector("#ev-modal.on", timeout=15_000)
-        time.sleep(8)
-        page.screenshot(path=str(OUT / "shot-evidence.png"))
+        time.sleep(3)
         clip = page.locator("#ev-clip")
         if clip.count():
+            # play first, screenshot after: a paused <video> renders as a black box at 0:00 and the shot then
+            # reads like a broken evidence pack instead of a clip that is running
             clip.evaluate("v => { v.muted = true; v.play().catch(() => {}); }")
-            time.sleep(10)
+            page.wait_for_function(
+                "() => { const v = document.querySelector('#ev-clip');"
+                " return v && v.readyState >= 2 && v.currentTime > 0.4; }", timeout=15_000)
+        time.sleep(1)
+        page.screenshot(path=str(OUT / "shot-evidence.png"))
+        time.sleep(9)
         page.click("#ev-close")
         time.sleep(2)
 

@@ -1,6 +1,6 @@
 # Demo recording
 
-`console-demo.mp4` (89 s) is recorded from the running stack, four channels, no editing beyond the pixel format:
+`console-demo.mp4` (85 s) is recorded from the running stack, four channels, no editing beyond the pixel format:
 
 ```bash
 docker compose --profile multi up -d && ./scripts/seed.sh
