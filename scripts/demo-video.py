@@ -11,6 +11,7 @@ Playwright needs its chromium: `python3 -m playwright install chromium`.
 from __future__ import annotations
 
 import pathlib
+import subprocess
 import sys
 import time
 
@@ -30,6 +31,7 @@ def main() -> int:
             record_video_size={"width": 1280, "height": 800},
         )
         page = ctx.new_page()
+        page.on("dialog", lambda dialog: dialog.accept("Demo lane"))   # saveZone() asks for a name
         page.goto(BASE, wait_until="domcontentloaded")
         page.wait_for_selector(".tile", timeout=30_000)
         time.sleep(10)                                 # tiles fill with annotated live frames
@@ -67,19 +69,63 @@ def main() -> int:
             page.click("#btn-ev-reset")
         time.sleep(3)
 
-        # 4) alerts and the activity ledger: what an operator reads when something is wrong
-        page.evaluate("document.querySelector('#alerts')?.scrollIntoView({block:'center'})")
-        time.sleep(8)
-        page.evaluate("document.querySelector('#activity')?.scrollIntoView({block:'center'})")
-        time.sleep(10)
+        # 4) drawing a zone on the image: the RoI is configured in the console, not in a config file
+        tile = page.locator(".tile").first
+        tile.scroll_into_view_if_needed()              # no #tiles wrapper: the tiles live inside a panel
+        time.sleep(1)
+        page.click("#btn-draw")
+        time.sleep(1)
+        box = tile.bounding_box()                      # the click handler lives on the tile, not on the img
+        for fx, fy in ((0.12, 0.55), (0.40, 0.55), (0.40, 0.88), (0.12, 0.88)):
+            page.mouse.click(box["x"] + box["width"] * fx, box["y"] + box["height"] * fy)
+            time.sleep(0.7)
+        time.sleep(1)
+        if not page.locator(".tile svg").count():
+            raise SystemExit("the zone clicks did not register: the polygon was never drawn")
+        page.click("#btn-draw")                        # the same button saves once 3+ points exist
+        time.sleep(2)
+        if "Zone saved" not in page.inner_text("#hint"):
+            raise SystemExit(f"the zone was not saved: {page.inner_text('#hint')!r}")
+        time.sleep(3)                                  # the hint says the zone is live within one plan poll
 
-        # 5) the same data over the API, for whoever graphs it
-        page.goto(f"{BASE}/api/events?limit=3", wait_until="domcontentloaded")
-        time.sleep(8)
+        # 5) an alert, on purpose: stop one source and let the SLO watcher notice it
+        subprocess.run(["docker", "compose", "stop", "publisher4"], capture_output=True)
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            if "ALERT_CHANNEL_DOWN" in page.locator("#alerts").inner_text():
+                break
+            time.sleep(2)
+        else:
+            # never ship a demo recording whose key frame is missing: fail loudly instead
+            raise SystemExit("no ALERT_CHANNEL_DOWN banner appeared; is the SLO watcher working?")
+        page.evaluate("document.querySelector('#alerts').scrollIntoView({block:'start'})")
+        time.sleep(4)                                  # let the banner paint before it is recorded
+        page.screenshot(path=str(OUT / "shot-alert.png"))
+        time.sleep(5)
         page.goto(f"{BASE}/api/alerts", wait_until="domcontentloaded")
         time.sleep(6)
+
+        # 6) the activity ledger: the operator's trail next to the same alert
         page.goto(BASE, wait_until="domcontentloaded")
+        page.evaluate("document.querySelector('#activity')?.scrollIntoView({block:'center'})")
+        time.sleep(8)
+
+        # 7) the same data over the API, for whoever graphs it
+        page.goto(f"{BASE}/api/events?limit=3", wait_until="domcontentloaded")
+        time.sleep(7)
+
+        # 8) recovery: the alert clears itself on the first frame back, no operator action
+        subprocess.run(["docker", "compose", "start", "publisher4"], capture_output=True)
+        page.goto(BASE, wait_until="domcontentloaded")
+        page.evaluate("document.querySelector('#alerts')?.scrollIntoView({block:'center'})")
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            if "ALERT_CHANNEL_DOWN" not in page.locator("#alerts").inner_text():
+                break
+            time.sleep(3)
+        page.evaluate("document.querySelector('#alerts').scrollIntoView({block:'start'})")
         time.sleep(4)
+        page.screenshot(path=str(OUT / "shot-recovered.png"))
 
         video = page.video.path()
         ctx.close()                                    # flushes the video
