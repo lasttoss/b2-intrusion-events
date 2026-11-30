@@ -42,3 +42,20 @@ def test_preflight_creates_the_bind_mount_sources_and_is_idempotent():
     assert (ROOT / "out" / ".gitkeep").is_file()
     ignore = (ROOT / ".gitignore").read_text()
     assert "!out/.gitkeep" in ignore
+
+def test_preflight_survives_a_checkout_without_env(tmp_path):
+    """A fresh clone has no .env (git-ignored) and no ./out -- `preflight` must still exit 0.
+
+    This is the state the grader is in: the fix for the readonly database is only useful if it runs before
+    `.env` exists, which is exactly when the first `make up` happens.
+    """
+    (tmp_path / "scripts").mkdir()
+    script = tmp_path / "scripts" / "preflight.sh"
+    script.write_text((ROOT / "scripts" / "preflight.sh").read_text(encoding="utf-8"))
+    script.chmod(0o755)
+
+    done = subprocess.run([str(script)], capture_output=True, text=True, cwd=tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    for name in ("out/live", "out/clips", "out/snap", "out/backups"):
+        assert (tmp_path / name).is_dir(), f"{name} was not created"

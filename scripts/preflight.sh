@@ -13,8 +13,14 @@ cd "$(dirname "$0")/.."
 mkdir -p out/live out/clips out/snap out/backups "${DEMO_DATA_DIR:-./data}"
 
 # The best we can do without root: say it here, rather than at 3 a.m. in the api log.
-want_uid="$(awk -F= '$1=="HOST_UID"{print $2}' .env 2>/dev/null | tail -1)"
-want_gid="$(awk -F= '$1=="HOST_GID"{print $2}' .env 2>/dev/null | tail -1)"
+# A fresh clone has no .env at all (it is git-ignored), so the read has to survive its absence: under
+# `set -e` an awk on a missing file aborts the script before the first `make up` of a clean checkout.
+read_env() {
+  [ -f .env ] || return 0
+  awk -F= -v key="$1" '$1==key{print $2}' .env | tail -1
+}
+want_uid="$(read_env HOST_UID)"
+want_gid="$(read_env HOST_GID)"
 want="${want_uid:-$(id -u)}:${want_gid:-$(id -g)}"
 have="$(id -u):$(id -g)"
 if [ "$want" != "$have" ]; then
