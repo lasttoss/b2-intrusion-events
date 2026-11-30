@@ -131,6 +131,23 @@ multi-writer).
 
 The point of the table: every row has an *observable* signal, not a hope.
 
+### Why a second worker replica does not help (measured, this host)
+
+Two replicas of the current image would poll the same `/api/plan`, decode the same four RTSP streams and run the
+same detector on the same frames: **CPU doubles and the output does not change** — one measured worker with four
+channels sits at 12.3 of 16 cores (665 MiB of a 1500 MiB limit), so a second would ask for 24 cores the box does
+not have and emit a second snapshot per event. That is why `worker.replicas` is 1 and the strategy is `Recreate`.
+
+Parallelism has to cut the *work*, not duplicate it: shard by camera. `WORKER_SHARD=i/N` filtering the plan by
+`hash(camera_id) % N == i` gives N independent processes whose cost scales with channels, not with replicas —
+roughly 3 cores and 100–200 MiB per channel at 640 px, with the model file shared through page cache instead of
+copied per process. **Not implemented**: it is a code change to `worker.fetch_plan`, not a manifest flag, and the
+systemd example that used to advertise it was deleted rather than left as a promise.
+
+VRAM is not in that budget at all today — `onnxruntime` runs `CPUExecutionProvider` and the machine has no
+discrete GPU. On a host with one, the shape inverts: one process should own the GPU and batch frames from every
+camera, because a CUDA context per worker would cost VRAM per replica *and* leave the GPU under-used.
+
 ## 6. Why this order breaks when you scale — 8 → 80 → 10 000 channels
 
 Measured facts on this host (16 logical cores, no discrete GPU): 0.373 CPU-s per 640-detection, 4 channels at
@@ -142,7 +159,7 @@ Measured facts on this host (16 logical cores, no discrete GPU): 0.373 CPU-s per
 | 16–32 | memory from frame buffering | every channel holds a ring buffer; unbounded queues turn a slow model into an OOM kill | bounded queues with drop-oldest (already in), `mem_limit`, one loop with `every_n` |
 | 80 | disk IOPS and file counts | one JPEG + one mp4 per event × many events/s; ext4 on one disk | event rate policy (cooldown), retention, clip off by default at that scale, object storage |
 | 300+ | the single SQLite writer | one writer means a serialized commit path | Postgres, events written by a queue consumer |
-| 1000+ | decode and the RTSP connection count | 1000 `VideoCapture` clients, 1000 TCP sessions | shard workers (the `WORKER_SHARD` env in `deploy/systemd`), hardware decode, GPU |
+| 1000+ | decode and the RTSP connection count | 1000 `VideoCapture` clients, 1000 TCP sessions | shard workers by camera (`WORKER_SHARD=i/N` — **not implemented**; see §5), hardware decode, GPU |
 | 10 000 | everything at once | no single box: the problem becomes scheduling, not inference | Kubernetes path + sharded workers + a real message bus; this repo's `deploy/k8s/` is the shape of that step, not the finished thing |
 
 Stated plainly, because the exercise asks for the honest version: **this build is sized for one box and
