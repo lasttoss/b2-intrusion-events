@@ -144,7 +144,11 @@ model. Three consecutive local Schemathesis runs and the CI contract job on `dev
 
 The same review pass found that the report **understated** twice — it listed Helm as "not built" and claimed CI
 "has never run on GitHub" when the repository had 72 runs, 60 green and 12 red. Both were corrected, which is the
-uncomfortable lesson: a document is as likely to be wrong in the modest direction, and it costs the same.
+uncomfortable lesson: a document is as likely to be wrong in the modest direction, and it costs the same. Then it
+happened a third time inside the fix itself: the replacement §10 item claimed the OOM drill had never been run,
+while `docs/logs/drill-oom-1142.log` had `OOMKilled=true exit=137` and a critical `ALERT_OOM_KILL` from that very
+morning — the drill had been run, by me, before the sentence was written. The correction is now the last proof gap
+that is actually still open: no real Kakao Work workspace has received a message.
 
 **8 · What the model was good at (all day)**
 

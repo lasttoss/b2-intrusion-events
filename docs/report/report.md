@@ -156,7 +156,7 @@ What I would change first, in the order the measurements demand it:
 3. **One alert engine, not two.** The 12 Prometheus rules and `evaluate_slo()` encode the same knowledge twice;
    the API side exists so alerts survive on a box with no monitoring stack, but a rule added in one place has to
    be added in the other, and `tests/test_monitoring.py` only proves the *names* agree.
-4. **Kill the worker for real, once.** The OOM alert was proven by driving the heartbeat state machine with two
-   boot ids (`docs/logs/notify-oom-20261130.log`), not by letting the kernel kill the process under a tight
-   `mem_limit`. The alert, the message and the numbers are real; the trigger is simulated, and the runbook drill
-   that would close it has not been run.
+4. **Send one message to a real Kakao Work workspace.** The transport is exercised against a mock receiver and
+   against `transport=log` (`docs/logs/notify-oom-20261130.log`, `docs/logs/notify-webhook-mock-1211.log`); the
+   webhook URL is a credential I was not given, so "the phone buzzes" is the one claim in this report that rests
+   on a contract instead of a log.
