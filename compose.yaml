@@ -1,0 +1,115 @@
+# Single-host deployment: one dedicated server on site, installed once, upgraded in place, managed from a
+# browser. Kubernetes would be solving a problem this deployment does not have (many nodes, rolling replicas);
+# deploy/k8s/ carries that path for when a site actually grows past one box.
+#
+# The image is the same for every service; only `command` differs, so one build covers api, worker,
+# maintenance and the demo publisher.
+services:
+  rtsp:
+    image: bluenviron/mediamtx:1.11.3
+    restart: unless-stopped
+    # publishers push into mediamtx; the path only has to accept publishing, and RTSP is never exposed on
+    # the host because nothing outside this stack talks to it
+    depends_on: [publisher]
+
+  publisher:
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    command: ["python3", "-m", "b2.worker", "publish"]
+    restart: unless-stopped
+    environment:
+      SRC: /data/${DEMO_VIDEO:-Road_2.mp4}
+      RTSP_URL: rtsp://rtsp:8554/${DEMO_PATH:-cam1}
+    volumes:
+      - ${DEMO_DATA_DIR:-./data}:/data:ro
+
+  # optional demo channels: `docker compose --profile multi up -d`
+  publisher2:
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    profiles: ["multi"]
+    restart: unless-stopped
+    command: ["python3", "-m", "b2.worker", "publish"]
+    environment:
+      SRC: /data/${DEMO_VIDEO2:-cctv3.mp4}
+      RTSP_URL: rtsp://rtsp:8554/cam2
+    volumes: ["${DEMO_DATA_DIR:-./data}:/data:ro"]
+
+  publisher3:
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    profiles: ["multi"]
+    restart: unless-stopped
+    command: ["python3", "-m", "b2.worker", "publish"]
+    environment:
+      SRC: /data/${DEMO_VIDEO3:-factory1.mp4}
+      RTSP_URL: rtsp://rtsp:8554/cam3
+    volumes: ["${DEMO_DATA_DIR:-./data}:/data:ro"]
+
+  publisher4:
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    profiles: ["multi"]
+    restart: unless-stopped
+    command: ["python3", "-m", "b2.worker", "publish"]
+    environment:
+      SRC: /data/${DEMO_VIDEO4:-factory2.mp4}
+      RTSP_URL: rtsp://rtsp:8554/cam4
+    volumes: ["${DEMO_DATA_DIR:-./data}:/data:ro"]
+
+  api:
+    build: ./app
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    restart: unless-stopped
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    ports: ["${API_PORT:-8090}:8080"]
+    environment:
+      OUT_DIR: /out
+      DB_PATH: /out/b2.db
+      WEB_DIR: /srv/web
+      API_TOKEN: "${API_TOKEN:-}"
+      ACTIVITY_RETENTION_DAYS: "${ACTIVITY_RETENTION_DAYS:-7}"
+      EVENT_RETENTION_DAYS: "${EVENT_RETENTION_DAYS:-90}"
+      SNAPSHOT_RETENTION_DAYS: "${SNAPSHOT_RETENTION_DAYS:-30}"
+      CLIP_RETENTION_DAYS: "${CLIP_RETENTION_DAYS:-7}"
+    volumes: ["./out:/out"]
+
+  maintenance:
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    restart: unless-stopped
+    # same uid as the api on purpose: both touch ./out (api owns the database, this service runs
+    # retention and the sqlite backup). A root-owned b2.db makes the api fail with
+    # "attempt to write a readonly database", which looks like a database problem and is a uid problem.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    command: ["python3", "-m", "b2.maintenance", "--loop", "--interval", "6"]
+    environment:
+      OUT_DIR: /out
+      DB_PATH: /out/b2.db
+      ACTIVITY_RETENTION_DAYS: "${ACTIVITY_RETENTION_DAYS:-7}"
+      EVENT_RETENTION_DAYS: "${EVENT_RETENTION_DAYS:-90}"
+      SNAPSHOT_RETENTION_DAYS: "${SNAPSHOT_RETENTION_DAYS:-30}"
+      CLIP_RETENTION_DAYS: "${CLIP_RETENTION_DAYS:-7}"
+      BACKUP_KEEP: "${BACKUP_KEEP:-7}"
+    volumes: ["./out:/out"]
+
+  worker:
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    restart: unless-stopped
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    command: ["python3", "-m", "b2.worker", "detect"]
+    environment:
+      API_BASE: http://api:8080
+      MODEL: /models/${MODEL_FILE:-yolov8n_640.onnx}
+      IMGSZ: "${IMGSZ:-640}"
+      OUT_DIR: /out
+      API_TOKEN: "${API_TOKEN:-}"
+      TARGET_FPS: "${TARGET_FPS:-5}"
+      EVERY_N: "${EVERY_N:-3}"
+      CLIP_SECONDS: "${CLIP_SECONDS:-4}"
+      CLIP_FPS: "${CLIP_FPS:-5}"
+      CLIP_WIDTH: "${CLIP_WIDTH:-512}"
+      JPEG_QUALITY: "${JPEG_QUALITY:-80}"
+      MEMORY_PRESSURE_MB: "${MEMORY_PRESSURE_MB:-0}"
+    # a hard limit is what makes an OOM kill possible at all, and therefore what makes the alert meaningful
+    mem_limit: ${WORKER_MEM_LIMIT:-1500m}
+    memswap_limit: ${WORKER_MEM_LIMIT:-1500m}
+    volumes:
+      - ./models:/models:ro
+      - ./out:/out
+    depends_on: [api]

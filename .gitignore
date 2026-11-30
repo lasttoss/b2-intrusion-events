@@ -24,3 +24,6 @@ __pycache__/
 
 # odds and ends
 .DS_Store
+
+# playwright mcp scratch
+.playwright-mcp/

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B2 intrusion event console</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>B2 intrusion event console</h1>
+  <span class="meta" id="hdr">connecting…</span>
+  <span style="flex:1"></span>
+  <span class="meta" id="sys"></span>
+</header>
+<div id="alerts"></div>
+<main>
+  <section class="panel">
+    <h2>Live channels</h2>
+    <div id="grid"></div>
+    <div class="toolbar">
+      <button id="btn-add-cam">Add camera</button>
+      <button id="btn-draw">Draw zone</button>
+      <span class="hint" id="hint">Click a tile, then draw the polygon on the image.</span>
+    </div>
+    <div id="drawer">
+      <div class="row">
+        <label class="field">Camera <input type="text" id="f-cam-name" placeholder="Factory gate 1"></label>
+        <label class="field">RTSP URL <input type="text" id="f-cam-url" placeholder="rtsp://rtsp:8554/cam1"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="field">Analysed FPS target <input type="number" id="f-cam-fps" value="5" min="1" max="30"></label>
+        <label class="field">Detect every N frames <input type="number" id="f-cam-every" value="3" min="1" max="30"></label>
+      </div>
+      <div style="margin-top:10px"><button class="primary" id="btn-save-cam">Save camera</button></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Activity <span class="meta" id="act-summary" style="float:right;text-transform:none;letter-spacing:0"></span></h2>
+    <div class="toolbar">
+      <select id="f-act-level">
+        <option value="">all levels</option><option value="warn">warn</option>
+        <option value="error">error</option><option value="info">info</option>
+        <option value="debug">debug</option>
+      </select>
+      <select id="f-act-cam"><option value="">all cameras</option></select>
+      <button id="btn-bundle">Download debug bundle</button>
+    </div>
+    <div id="activity" style="max-height:220px;overflow:auto"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Events</h2>
+    <div id="stats"></div>
+    <div id="events"><table><thead><tr>
+      <th>time</th><th>cam</th><th>event</th><th>class</th><th>conf</th><th>zone</th><th>score</th><th>snap</th>
+    </tr></thead><tbody id="ev-body"></tbody></table></div>
+  </section>
+</main>
+<div id="snap-modal"><img id="snap-img" alt="event snapshot"></div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,290 @@
+"""SQLite storage. Single writer: the API process. The worker talks HTTP only."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS cameras (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    rtsp_url     TEXT NOT NULL,
+    resolution   TEXT,
+    target_fps   INTEGER NOT NULL DEFAULT 5,
+    every_n      INTEGER NOT NULL DEFAULT 3,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS zones (
+    id           TEXT PRIMARY KEY,
+    camera_id    TEXT NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    polygon      TEXT NOT NULL,
+    min_frames   INTEGER NOT NULL DEFAULT 3,
+    dwell_s      REAL NOT NULL DEFAULT 3.0,
+    cooldown_s   REAL NOT NULL DEFAULT 8.0
+);
+CREATE TABLE IF NOT EXISTS events (
+    id           TEXT PRIMARY KEY,
+    ts           REAL NOT NULL,
+    camera_id    TEXT NOT NULL,
+    zone_id      TEXT,
+    event_type   TEXT NOT NULL,
+    object_class TEXT NOT NULL,
+    confidence   REAL NOT NULL,
+    frame_no     INTEGER NOT NULL,
+    track_id     INTEGER NOT NULL,
+    decision     TEXT NOT NULL,
+    evidence     TEXT NOT NULL,
+    snapshot     TEXT,
+    clip         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_events_cam ON events(camera_id, ts DESC);
+CREATE TABLE IF NOT EXISTS activity (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts           REAL NOT NULL,
+    level        TEXT NOT NULL,           -- debug | info | warn | error
+    component    TEXT NOT NULL,           -- worker | api | rtsp | verify | store
+    camera_id    TEXT,
+    code         TEXT NOT NULL,           -- CHANNEL_CONNECTED, FRAME_DROP, VERIFY_REJECT, ...
+    message      TEXT NOT NULL,
+    context      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_activity_code ON activity(code, ts DESC);
+CREATE TABLE IF NOT EXISTS channel_status (
+    camera_id     TEXT PRIMARY KEY,
+    state         TEXT NOT NULL,
+    last_frame_ts REAL,
+    fps           REAL,
+    infer_ms      REAL,
+    restarts      INTEGER NOT NULL DEFAULT 0,
+    uptime_start  REAL,
+    last_error    TEXT,
+    updated_at    REAL NOT NULL
+);
+"""
+
+
+class Store:
+    def __init__(self, path: str):
+        self.path = path
+
+    @contextmanager
+    def conn(self):
+        con = sqlite3.connect(self.path, timeout=10)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("PRAGMA foreign_keys=ON")
+        try:
+            yield con
+            con.commit()
+        finally:
+            con.close()
+
+    def init(self) -> None:
+        with self.conn() as con:
+            con.executescript(SCHEMA)
+            cols = {r["name"] for r in con.execute("PRAGMA table_info(events)")}
+            for col in ("clip",):
+                if col not in cols:                      # forward migration for an existing volume
+                    con.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
+
+    # ---- cameras
+    def list_cameras(self, only_enabled: bool = False) -> list[dict]:
+        q = "SELECT * FROM cameras" + (" WHERE enabled=1" if only_enabled else "") + " ORDER BY created_at"
+        with self.conn() as con:
+            return [dict(r) for r in con.execute(q)]
+
+    def get_camera(self, cid: str) -> dict | None:
+        with self.conn() as con:
+            row = con.execute("SELECT * FROM cameras WHERE id=?", (cid,)).fetchone()
+            return dict(row) if row else None
+
+    def create_camera(self, name: str, rtsp_url: str, resolution: str | None,
+                      target_fps: int, every_n: int) -> dict:
+        cid = uuid.uuid4().hex[:12]
+        with self.conn() as con:
+            con.execute("INSERT INTO cameras VALUES (?,?,?,?,?,?,?,?)",
+                        (cid, name, rtsp_url, resolution, target_fps, every_n, 1, time.time()))
+        return self.get_camera(cid)
+
+    def update_camera(self, cid: str, fields: dict) -> dict | None:
+        allowed = {k: v for k, v in fields.items()
+                   if k in {"name", "rtsp_url", "resolution", "target_fps", "every_n", "enabled"}}
+        if not allowed:
+            return self.get_camera(cid)
+        sets = ", ".join(f"{k}=?" for k in allowed)
+        with self.conn() as con:
+            con.execute(f"UPDATE cameras SET {sets} WHERE id=?", (*allowed.values(), cid))
+        return self.get_camera(cid)
+
+    def delete_camera(self, cid: str) -> bool:
+        with self.conn() as con:
+            cur = con.execute("DELETE FROM cameras WHERE id=?", (cid,))
+            return cur.rowcount > 0
+
+    # ---- zones
+    def list_zones(self, camera_id: str | None = None) -> list[dict]:
+        q = "SELECT * FROM zones" + (" WHERE camera_id=?" if camera_id else "")
+        args = (camera_id,) if camera_id else ()
+        with self.conn() as con:
+            out = []
+            for r in con.execute(q, args):
+                d = dict(r)
+                d["polygon"] = json.loads(d["polygon"])
+                out.append(d)
+            return out
+
+    def upsert_zone(self, payload: dict) -> dict:
+        zid = payload.get("id") or uuid.uuid4().hex[:12]
+        poly = json.dumps(payload["polygon"])
+        with self.conn() as con:
+            con.execute("""INSERT INTO zones (id,camera_id,name,polygon,min_frames,dwell_s,cooldown_s)
+                           VALUES (?,?,?,?,?,?,?)
+                           ON CONFLICT(id) DO UPDATE SET name=excluded.name, polygon=excluded.polygon,
+                           min_frames=excluded.min_frames, dwell_s=excluded.dwell_s,
+                           cooldown_s=excluded.cooldown_s""",
+                        (zid, payload["camera_id"], payload["name"], poly,
+                         payload.get("min_frames", 3), payload.get("dwell_s", 3.0),
+                         payload.get("cooldown_s", 8.0)))
+        return next(z for z in self.list_zones(payload["camera_id"]) if z["id"] == zid)
+
+    def delete_zone(self, zid: str) -> bool:
+        with self.conn() as con:
+            return con.execute("DELETE FROM zones WHERE id=?", (zid,)).rowcount > 0
+
+    # ---- events
+    def add_event(self, ev: dict, event_id: str | None = None) -> dict:
+        eid = event_id or uuid.uuid4().hex
+        with self.conn() as con:
+            con.execute("""INSERT INTO events (id,ts,camera_id,zone_id,event_type,object_class,
+                           confidence,frame_no,track_id,decision,evidence,snapshot,clip)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (eid, ev["ts"], ev["camera_id"], ev.get("zone_id"), ev["event_type"],
+                         ev["object_class"], ev["confidence"], ev["frame_no"], ev["track_id"],
+                         ev["decision"], json.dumps(ev["evidence"], ensure_ascii=False),
+                         ev.get("snapshot"), ev.get("clip")))
+        out = dict(ev, id=eid)
+        return out
+
+    def list_events(self, camera_id: str | None = None, event_type: str | None = None,
+                    limit: int = 100) -> list[dict]:
+        where, args = [], []
+        if camera_id:
+            where.append("camera_id=?")
+            args.append(camera_id)
+        if event_type:
+            where.append("event_type=?")
+            args.append(event_type)
+        q = ("SELECT e.*, z.name AS zone_name FROM events e LEFT JOIN zones z ON z.id = e.zone_id"
+             + (" WHERE " + " AND ".join(f"e.{w}" for w in where) if where else "")
+             + " ORDER BY e.ts DESC LIMIT ?")
+        args.append(limit)
+        with self.conn() as con:
+            rows = []
+            for r in con.execute(q, args):
+                d = dict(r)
+                d["evidence"] = json.loads(d["evidence"])
+                rows.append(d)
+            return rows
+
+    def get_event(self, event_id: str) -> dict | None:
+        with self.conn() as con:
+            row = con.execute(
+                "SELECT e.*, z.name AS zone_name FROM events e LEFT JOIN zones z ON z.id = e.zone_id"
+                " WHERE e.id=?", (event_id,)).fetchone()
+        if row is None:
+            return None
+        out = dict(row)
+        out["evidence"] = json.loads(out["evidence"] or "{}")
+        return out
+
+    def event_counts(self) -> dict:
+        with self.conn() as con:
+            by_type = {r[0]: r[1] for r in con.execute(
+                "SELECT event_type, COUNT(*) FROM events GROUP BY 1")}
+            by_class = {r[0]: r[1] for r in con.execute(
+                "SELECT object_class, COUNT(*) FROM events GROUP BY 1")}
+        return {"by_type": by_type, "by_class": by_class}
+
+    # ---- activity log: the operational record an on-call engineer reads first
+    def add_activity(self, level: str, component: str, code: str, message: str,
+                     camera_id: str | None = None, context: dict | None = None) -> int:
+        with self.conn() as con:
+            cur = con.execute(
+                "INSERT INTO activity (ts, level, component, camera_id, code, message, context) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (time.time(), level, component, camera_id, code, message,
+                 json.dumps(context, ensure_ascii=False) if context else None))
+            return cur.lastrowid
+
+    def list_activity(self, level: str | None = None, component: str | None = None,
+                      camera_id: str | None = None, code: str | None = None,
+                      limit: int = 200) -> list[dict]:
+        where, args = [], []
+        if level:
+            where.append("level=?")
+            args.append(level)
+        if component:
+            where.append("component=?")
+            args.append(component)
+        if camera_id:
+            where.append("camera_id=?")
+            args.append(camera_id)
+        if code:
+            where.append("code=?")
+            args.append(code)
+        q = ("SELECT * FROM activity" + (" WHERE " + " AND ".join(where) if where else "")
+             + " ORDER BY ts DESC LIMIT ?")
+        args.append(min(max(limit, 1), 1000))
+        with self.conn() as con:
+            return [dict(r) for r in con.execute(q, args)]
+
+    def activity_summary(self, window_s: float = 900) -> dict:
+        """Counts an operator needs on one screen: last 15 minutes, by level and by code."""
+        since = time.time() - window_s
+        with self.conn() as con:
+            by_level = {r[0]: r[1] for r in con.execute(
+                "SELECT level, COUNT(*) FROM activity WHERE ts >= ? GROUP BY 1", (since,))}
+            by_code = {r[0]: r[1] for r in con.execute(
+                "SELECT code, COUNT(*) FROM activity WHERE ts >= ? GROUP BY 1 ORDER BY 2 DESC",
+                (since,))}
+            last_error = con.execute(
+                "SELECT ts, code, message FROM activity WHERE level IN ('warn','error') "
+                "ORDER BY ts DESC LIMIT 1").fetchone()
+        return {"window_s": window_s, "by_level": by_level, "by_code": by_code,
+                "last_warning": dict(last_error) if last_error else None}
+
+    # ---- channel status
+    def set_status(self, camera_id: str, state: str, fps: float | None = None,
+                   infer_ms: float | None = None, last_frame_ts: float | None = None,
+                   restarts: int | None = None, uptime_start: float | None = None,
+                   last_error: str | None = None) -> None:
+        now = time.time()
+        with self.conn() as con:
+            cur = con.execute("SELECT restarts, uptime_start FROM channel_status WHERE camera_id=?",
+                              (camera_id,)).fetchone()
+            r0 = cur["restarts"] if cur else 0
+            u0 = cur["uptime_start"] if cur else None
+            con.execute("""INSERT INTO channel_status (camera_id,state,last_frame_ts,fps,infer_ms,
+                             restarts,uptime_start,last_error,updated_at)
+                           VALUES (?,?,?,?,?,?,?,?,?)
+                           ON CONFLICT(camera_id) DO UPDATE SET state=excluded.state,
+                             last_frame_ts=COALESCE(excluded.last_frame_ts, channel_status.last_frame_ts),
+                             fps=COALESCE(excluded.fps, channel_status.fps),
+                             infer_ms=COALESCE(excluded.infer_ms, channel_status.infer_ms),
+                             restarts=COALESCE(excluded.restarts, channel_status.restarts),
+                             uptime_start=COALESCE(excluded.uptime_start, channel_status.uptime_start),
+                             last_error=excluded.last_error, updated_at=excluded.updated_at""",
+                        (camera_id, state, last_frame_ts, fps, infer_ms,
+                         r0 if restarts is None else restarts,
+                         u0 if uptime_start is None else uptime_start, last_error, now))
+
+    def list_status(self) -> dict[str, dict]:
+        with self.conn() as con:
+            return {r["camera_id"]: dict(r) for r in con.execute("SELECT * FROM channel_status")}
