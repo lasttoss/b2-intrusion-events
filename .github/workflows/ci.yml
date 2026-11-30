@@ -17,8 +17,10 @@ jobs:
         run: pip install -r app/requirements-dev.txt
       - name: lint
         run: ruff check app tools tests bench
-      - name: unit tests
-        run: python -m pytest -q
+      - name: unit tests + coverage floor (80 %)
+        # pytest-cov comes from app/requirements-dev.txt; the floor is [coverage:report] fail_under in
+        # pytest.ini, so this job and `make verify` measure the same thing.
+        run: python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=80
       - name: no secrets in the tree
         run: |
           if git grep -nE '(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})' -- . ; then

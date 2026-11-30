@@ -5,7 +5,8 @@
 .github
 out
 data
-docs
+docs/*
+!docs/asyncapi.yaml
 bench
 tests
 *.md

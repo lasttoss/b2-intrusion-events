@@ -1,4 +1,4 @@
-.PHONY: openapi report verify image deploy help venv test lint hooks ai-review ai-review-branch
+.PHONY: openapi report verify image deploy help venv test cov lint hooks ai-review ai-review-branch up down seed data models clean
 
 SHELL := /bin/bash
 VENV  ?= .venv
@@ -12,6 +12,28 @@ report:  ## rebuild docs/report/report.pdf and enforce the two-page budget
 
 verify:  ## run every gate the way CI does (lint, tests, contract, secrets, compose)
 	@./scripts/verify.sh
+
+up:  ## create ./out, then build and start the whole stack (README Path A)
+	@./scripts/preflight.sh
+	@docker compose --profile multi up -d --build
+	@echo "console on http://localhost:$${API_PORT:-8090} -- seed it with: make seed"
+
+down:  ## stop the stack, keep the state in ./out
+	@docker compose --profile multi down
+
+seed:  ## register the demo cameras and RoIs through the API (safe to run twice; API=… overrides the host)
+	@./scripts/seed.sh
+
+data:  ## put the four demo clips in ./data (DATA_ZIP=Video_BE.zip, or ARGS="--from /path/to/clips")
+	@./scripts/fetch_data.sh $(if $(DATA_ZIP),--zip $(DATA_ZIP)) $(ARGS)
+
+models:  ## export the four ONNX sizes with ultralytics (needs torch; the 640 model is committed)
+	@./scripts/fetch_models.sh
+
+clean:  ## wipe generated state: stop the stack, empty ./out, keep the volume source in git
+	@docker compose --profile multi down 2>/dev/null || true
+	@rm -rf out && mkdir -p out && touch out/.gitkeep
+	@echo "state wiped: ./out is empty again"
 
 image:  ## build the docker image locally (tag: b2-intrusion-events:dev)
 	@docker build -t b2-intrusion-events:dev -f app/Dockerfile .
@@ -28,8 +50,11 @@ help:            ## show targets
 venv:            ## create .venv and install the pinned dev dependencies
 	uv venv $(VENV) --python 3.12 && uv pip install --python $(PY) -r app/requirements-dev.txt
 
-test:            ## run the unit tests
+test:            ## run the unit tests (no coverage, fast)
 	$(PY) -m pytest -q
+
+cov:             ## unit tests with the 80 % coverage floor the CI enforces
+	$(PY) -m pytest --cov=app --cov-report=term-missing
 
 lint:            ## ruff over app, tools and tests
 	$(VENV)/bin/ruff check app tools tests

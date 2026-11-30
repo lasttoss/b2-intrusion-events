@@ -1,5 +1,6 @@
 -r requirements.txt
 pytest==8.4.2
+pytest-cov==7.1.0
 ruff==0.14.5
 # the contract gates: fuzz the running service against the document it published
 schemathesis==4.34.4

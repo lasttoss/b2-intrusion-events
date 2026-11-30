@@ -76,6 +76,14 @@ services:
       SNAPSHOT_RETENTION_DAYS: "${SNAPSHOT_RETENTION_DAYS:-30}"
       CLIP_RETENTION_DAYS: "${CLIP_RETENTION_DAYS:-7}"
     volumes: ["./out:/out"]
+    # `/healthz` is the same check the k8s manifest uses; curl is in the image (the publisher needs ffmpeg,
+    # so the image already carries the tools).
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   notifier:
     # Outbound alerts. Separate from the worker on purpose: the event is the truth and this is only an
@@ -142,3 +150,52 @@ services:
       - ./models:/models:ro
       - ./out:/out
     depends_on: [api]
+    # The worker has no HTTP server. `b2.worker.write_heartbeat` rewrites /out/worker-heartbeat.json every
+    # HEALTH_EVERY_S seconds, so this probe asks the worker's own volume — the API being down must not make
+    # the detection container look dead. 30 s is six missed beats at the default HEALTH_EVERY_S=5.
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - import os,sys,time; p='/out/worker-heartbeat.json'; sys.exit(0 if os.path.isfile(p) and time.time()-os.path.getmtime(p) < 30 else 1)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  # ------------------------------------------------------------------ monitor (optional)
+  # `docker compose --profile monitor up -d` starts Prometheus; it is off by default so a demo box has no
+  # extra 200 MB of containers. The rules are deploy/monitor/alerts.yml, the scrape target is `api:8080`
+  # inside the compose network, and every alert name there is a code the API itself can emit.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitor"]
+    restart: unless-stopped
+    mem_limit: ${PROMETHEUS_MEM_LIMIT:-512m}
+    ports: ["${PROMETHEUS_PORT:-9091}:9090"]
+    volumes:
+      - ./deploy/monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitor/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prom-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}
+    depends_on: [api]
+
+  # Grafana is optional on top: an empty data source is less useful than the Prometheus UI on :9091, so it is
+  # a second profile (`--profile monitor --profile grafana`) and never pulled by a plain `--profile monitor`.
+  grafana:
+    image: grafana/grafana:11.2.2
+    profiles: ["grafana"]
+    restart: unless-stopped
+    mem_limit: ${GRAFANA_MEM_LIMIT:-256m}
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus]
+
+volumes:
+  prom-data:
+  grafana-data:

@@ -17,8 +17,15 @@ bad()  { printf '  [FAIL] %s\n' "$*"; fail=1; }
 step "1/7 lint (ruff)"
 if "$PY" -m ruff check app tools tests bench; then ok "ruff clean"; else bad "ruff"; fi
 
-step "2/7 unit tests"
-if "$PY" -m pytest -q; then ok "pytest"; else bad "pytest"; fi
+step "2/7 unit tests + coverage floor (${COV_FAIL_UNDER:-80} %)"
+# pytest-cov is in app/requirements-dev.txt; the floor lives in pytest.ini ([coverage:report] fail_under)
+# so a plain `pytest --cov=app` and this step cannot disagree. Override with COV_FAIL_UNDER=… to test the gate.
+if "$PY" -m pytest -q --cov=app --cov-report=term-missing \
+     --cov-fail-under="${COV_FAIL_UNDER:-80}"; then
+  ok "pytest + coverage >= ${COV_FAIL_UNDER:-80} %"
+else
+  bad "pytest failed or coverage is below ${COV_FAIL_UNDER:-80} % (pip install -r app/requirements-dev.txt)"
+fi
 
 step "3/7 contract is current (regenerate, then diff)"
 cp docs/openapi.json /tmp/openapi.before.json

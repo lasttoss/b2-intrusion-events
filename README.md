@@ -42,9 +42,13 @@ git clone <this repo> b2-intrusion-events && cd b2-intrusion-events
 cp .env.example .env
 sed -i "s/^HOST_UID=.*/HOST_UID=$(id -u)/; s/^HOST_GID=.*/HOST_GID=$(id -g)/" .env   # the writers run as you
 ./scripts/fetch_data.sh --from /path/to/clips        # or drop the four clips into data/ yourself
-docker compose --profile multi up -d --build         # ~2 min on a cold build
+make up                                              # creates ./out, builds, starts (2 min cold)
 ./scripts/seed.sh                                    # 4 cameras + 5 RoIs, safe to run twice
 ```
+
+`make up` runs `scripts/preflight.sh` first: it creates `./out` — the bind-mount source for `/out` — owned by
+you, because Docker would create a missing source as `root:root` and the api (running as `$HOST_UID`) could not
+write `b2.db` into it. Use `make up` rather than a bare `docker compose up` on a fresh clone.
 
 Then open <http://localhost:8090>. Within about ten seconds the tiles show annotated frames and the event table
 starts filling. `curl -s localhost:8090/healthz` is the one-line answer to "is it alive".
@@ -56,7 +60,7 @@ What you should see if it is working:
 - clicking a row opens the evidence pack: the annotated snapshot, the four-second clip, the event JSON and the
   activity lines from around that moment
 
-To stop: `docker compose --profile multi down` (state stays in `./out`). To wipe state: `make clean`.
+To stop: `make down` or `docker compose --profile multi down` (state stays in `./out`). To wipe state: `make clean`.
 
 ### Bring your own camera
 
@@ -175,7 +179,7 @@ make test          # pytest only
 make openapi       # regenerate docs/openapi.json from the code
 ```
 
-58 unit tests, and the contract job in `.github/workflows/ci.yml` runs the same gates on every push.
+78 unit tests, and the contract job in `.github/workflows/ci.yml` runs the same gates on every push.
 
 ## When something looks wrong
 

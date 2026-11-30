@@ -7,7 +7,11 @@
 !deploy/k8s/secret.example.yaml
 
 # generated media / database
-out/
+# `out/*` rather than `out/`: the directory itself has to exist in a clean clone, because it is the
+# bind-mount source for /out and Docker would create a missing one as root:root (the containers run as
+# $HOST_UID and could not write the database). `make up` also runs scripts/preflight.sh.
+out/*
+!out/.gitkeep
 out-*/
 *.db
 *.db-wal
@@ -20,6 +24,11 @@ models/*.pt
 # python
 __pycache__/
 *.pyc
+
+# coverage artefacts (a gate, not a file to commit)
+.coverage
+.coverage.*
+coverage.json
 .venv/
 .pytest_cache/
 .ruff_cache/
@@ -33,3 +42,6 @@ __pycache__/
 # playwright mcp scratch
 .playwright-mcp/
 .schemathesis/
+
+# internal review notes: they describe an exploit path and must not ship in the public repository
+docs/reviews/
