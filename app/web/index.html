@@ -52,12 +52,40 @@
 
   <section class="panel">
     <h2>Events</h2>
+    <div class="filters" id="ev-filters">
+      <select id="f-ev-cam"><option value="">all cameras</option></select>
+      <select id="f-ev-type">
+        <option value="">all types</option><option>enter</option><option>dwell</option><option>exit</option>
+      </select>
+      <select id="f-ev-class">
+        <option value="">all classes</option><option>person</option><option>car</option>
+        <option>truck</option><option>bus</option><option>motorcycle</option><option>bicycle</option>
+      </select>
+      <select id="f-ev-window">
+        <option value="0">all time</option><option value="60">last minute</option>
+        <option value="300">last 5 min</option><option value="900">last 15 min</option>
+      </select>
+      <button id="btn-ev-reset">reset</button>
+      <span class="hint">click a row for the evidence pack</span>
+    </div>
     <div id="stats"></div>
     <div id="events"><table><thead><tr>
       <th>time</th><th>cam</th><th>event</th><th>class</th><th>conf</th><th>zone</th><th>score</th><th>snap</th>
     </tr></thead><tbody id="ev-body"></tbody></table></div>
   </section>
 </main>
+<div id="ev-modal">
+  <div class="ev-card">
+    <h3 id="ev-title">event</h3>
+    <div class="ev-media">
+      <img id="ev-snap" alt="event snapshot">
+      <video id="ev-clip" controls muted loop></video>
+    </div>
+    <pre id="ev-json"></pre>
+    <div id="ev-links"></div>
+    <button id="ev-close">close</button>
+  </div>
+</div>
 <div id="snap-modal"><img id="snap-img" alt="event snapshot"></div>
 <script src="/app.js"></script>
 </body>

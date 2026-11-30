@@ -56,7 +56,7 @@ function renderGrid() {
 }
 
 async function pollCameras() {
-  try { state.cameras = await api("/api/cameras"); renderGrid(); refreshActCameras(); }
+  try { state.cameras = await api("/api/cameras"); renderGrid(); refreshActCameras(); refreshEvCameras(state.cameras); }
   catch (e) { $("#hdr").textContent = `api error: ${e.message}`; }
 }
 
@@ -70,6 +70,7 @@ function addEventRow(ev, prepend = true) {
   const body = $("#ev-body");
   const tr = document.createElement("tr");
   tr.className = ev.event_type;
+  tr.dataset.evId = ev.id;
   const score = (ev.decision || "").replace(/[^0-9.]/g, "");
   tr.innerHTML = `<td>${fmtTime(ev.ts)}</td><td>${(ev.camera_id || "").slice(0, 6)}</td>
     <td class="ev">${ev.event_type}</td><td>${ev.object_class}</td>
@@ -79,8 +80,20 @@ function addEventRow(ev, prepend = true) {
   while (body.children.length > 200) body.lastChild.remove();
 }
 
+function evQuery() {
+  const cam = $("#f-ev-cam").value;
+  const type = $("#f-ev-type").value;
+  const win = Number($("#f-ev-window").value || 0);
+  const q = new URLSearchParams({ limit: "80" });
+  if (cam) q.set("camera_id", cam);
+  if (type) q.set("event_type", type);
+  return { qs: q.toString(), klass: $("#f-ev-class").value, since: win ? Date.now() / 1000 - win : 0 };
+}
+
 async function loadEvents() {
-  const [events, stats] = await Promise.all([api("/api/events?limit=80"), api("/api/events/stats")]);
+  const { qs, klass, since } = evQuery();
+  const [all, stats] = await Promise.all([api(`/api/events?${qs}`), api("/api/events/stats")]);
+  const events = all.filter((e) => (!klass || e.object_class === klass) && (!since || e.ts >= since));
   const body = $("#ev-body"); body.innerHTML = "";
   for (const ev of events) addEventRow(ev, false);
   $("#stats").innerHTML = Object.entries(stats.by_type)
@@ -104,6 +117,26 @@ function connectWs() {
 }
 
 let statsTimer = null;
+async function openEvent(id) {
+  const pack = await api(`/api/events/${id}/evidence`);
+  const ev = pack.event;
+  $("#ev-title").textContent =
+    `${ev.event_type} · ${ev.object_class} · conf ${Number(ev.confidence).toFixed(2)} · ` +
+    `${fmtTime(ev.ts)} · zone ${ev.zone_name || ev.zone_id || "-"}`;
+  $("#ev-snap").src = pack.snapshot_url || "";
+  $("#ev-snap").style.display = pack.snapshot_url ? "" : "none";
+  const clip = $("#ev-clip");
+  if (pack.clip_url) { clip.src = pack.clip_url; clip.style.display = ""; }
+  else { clip.removeAttribute("src"); clip.style.display = "none"; }
+  $("#ev-json").textContent = JSON.stringify(
+    { event: ev, activity_around_event: pack.activity }, null, 2);
+  $("#ev-links").innerHTML =
+    `${pack.snapshot_url ? `<a href="${pack.snapshot_url}" target="_blank">snapshot</a>` : ""}
+     ${pack.clip_url ? `<a href="${pack.clip_url}" target="_blank">clip (mp4)</a>` : ""}
+     <a href="/api/events/${id}/evidence" target="_blank">evidence json</a>`;
+  $("#ev-modal").classList.add("on");
+}
+
 function loadStatsSoon() { clearTimeout(statsTimer); statsTimer = setTimeout(loadEvents, 800); }
 
 // -------------------------------------------------------------------- alerts
@@ -142,6 +175,14 @@ async function loadActivity() {
   const lv = summary.by_level || {};
   $("#act-summary").textContent =
     `15m: ${lv.info || 0} info · ${lv.warn || 0} warn · ${lv.error || 0} error`;
+}
+
+function refreshEvCameras(cams) {
+  const sel = $("#f-ev-cam");
+  const current = sel.value;
+  sel.innerHTML = '<option value="">all cameras</option>' +
+    cams.map((c) => `<option value="${c.id}">${c.name}</option>`).join("");
+  if (current) sel.value = current;
 }
 
 function refreshActCameras() {
@@ -219,10 +260,21 @@ $("#btn-draw").addEventListener("click", () => state.drawing?.points?.length ? s
 document.addEventListener("click", (ev) => {
   const tile = ev.target.closest(".tile");
   if (tile && state.drawing) handleDrawClick(ev, tile);
+  const row = ev.target.closest("tr[data-ev-id]");
+  if (row && !ev.target.closest("a.snap")) openEvent(row.dataset.evId);
   const snap = ev.target.closest("a.snap");
   if (snap) { ev.preventDefault(); $("#snap-img").src = snap.dataset.snap; $("#snap-modal").classList.add("on"); }
 });
 $("#snap-modal").addEventListener("click", () => $("#snap-modal").classList.remove("on"));
+$("#ev-close").addEventListener("click", () => $("#ev-modal").classList.remove("on"));
+$("#ev-modal").addEventListener("click", (e) => { if (e.target.id === "ev-modal") e.target.classList.remove("on"); });
+for (const id of ["f-ev-cam", "f-ev-type", "f-ev-class", "f-ev-window"]) {
+  $(`#${id}`).addEventListener("change", loadEvents);
+}
+$("#btn-ev-reset").addEventListener("click", () => {
+  for (const id of ["f-ev-cam", "f-ev-type", "f-ev-class", "f-ev-window"]) $(`#${id}`).value = "";
+  loadEvents();
+});
 
 async function sysInfo() {
   try { const s = await api("/api/system"); $("#sys").textContent =

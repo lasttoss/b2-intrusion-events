@@ -59,3 +59,28 @@ a.snap { color:var(--accent); text-decoration:none; }
 #alerts .alert.critical { border-color:var(--bad); background:#2a1210; color:#ffb3ad; }
 #alerts .alert.warning { border-color:var(--warn); background:#241d0e; color:#ffe0a3; }
 #alerts .alert.info { border-color:var(--line); }
+
+/* event filters and the evidence card: the reviewer needs to reach one event's evidence in one click */
+.filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.filters select, .filters button {
+  background: #171a21; color: #d8dee9; border: 1px solid #2b3038; border-radius: 4px;
+  padding: 4px 8px; font: inherit;
+}
+#ev-body tr[data-ev-id] { cursor: pointer; }
+#ev-body tr[data-ev-id]:hover { background: #1b2029; }
+#ev-modal {
+  display: none; position: fixed; inset: 0; background: #000000cc; z-index: 40;
+  align-items: center; justify-content: center;
+}
+#ev-modal.on { display: flex; }
+.ev-card {
+  background: #11141a; border: 1px solid #2b3038; border-radius: 8px; padding: 16px;
+  width: min(900px, 92vw); max-height: 88vh; overflow: auto;
+}
+.ev-media { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.ev-media img, .ev-media video { width: 100%; border-radius: 6px; background: #000; }
+#ev-json {
+  background: #0c0f14; border: 1px solid #222831; border-radius: 6px; padding: 10px;
+  font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap;
+}
+#ev-links { display: flex; gap: 12px; margin: 10px 0; }
