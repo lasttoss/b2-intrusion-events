@@ -138,8 +138,9 @@ the first thing you change.
 
 ## 10. Deliberately not built
 
-Multi-node state (SQLite is one writer — Postgres is the first change), worker sharding, Helm, ingress,
-autoscaling, and a `kakao_memo` transport (the KakaoTalk memo API needs a user token that rotates every two
+Multi-node state (SQLite is one writer — Postgres is the first change), worker sharding, ingress and
+autoscaling (the Helm chart ships them switched off, because a demo box should not run an ingress controller),
+and a `kakao_memo` transport (the KakaoTalk memo API needs a user token that rotates every two
 months and cannot be obtained without a human; the Kakao **Work** incoming webhook is implemented and exercised
 against a mock receiver). Each is a thing to maintain that answers no question this deployment asks; they are
 listed here so the next person knows they were considered, not missed.

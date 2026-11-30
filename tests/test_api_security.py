@@ -140,3 +140,22 @@ def test_the_plan_is_gated_once_a_token_is_set(api, monkeypatch):
     monkeypatch.setattr(mod, "API_TOKEN", "round-robin")
     assert client.get("/api/plan").status_code == 401
     assert client.get("/api/plan", headers={"X-API-Key": "round-robin"}).status_code == 200
+
+
+def test_a_symlink_planted_in_the_clip_directory_cannot_escape_it(api):
+    """The name can be perfect and the file still be a link out of the volume: `/out/clips` is a mounted path, and
+    a name check alone cannot see where the inode lives. Containment is checked on the resolved path, so a link
+    to /etc/passwd is a 404 — dropping that check would serve it with a 200 and a plausible filename."""
+    mod, client = api
+    name = "1700000000.456-abcdef12-9.mp4"
+    link = mod.CLIPS_DIR / name
+    link.symlink_to("/etc/passwd")
+    try:
+        assert client.get(f"/api/events/{'b' * 32}/clip").status_code == 404
+        eid = "c" * 32
+        mod.store.add_event(_event(ts=1_700_000_002.0, clip=f"clips/{name}"), event_id=eid)
+        got = client.get(f"/api/events/{eid}/clip")
+        assert got.status_code == 404, "a symlink out of the clip directory was served"
+        assert b"root:" not in got.content
+    finally:
+        link.unlink(missing_ok=True)
