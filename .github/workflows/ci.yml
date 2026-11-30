@@ -48,17 +48,11 @@ jobs:
           pip install -r app/requirements-dev.txt
           pip install schemathesis
       - name: the committed document matches the code
+        # same script a developer runs, so CI cannot drift from the documented workflow
         run: |
-          python - <<'PY'
-          import json, pathlib, sys
-          sys.path.insert(0, "app")
-          from b2.api import app
-          live = json.loads(json.dumps(app.openapi(), sort_keys=True))
-          committed = json.loads(pathlib.Path("docs/openapi.json").read_text())
-          if live != committed:
-              print("docs/openapi.json is stale: run scripts/openapi.sh and commit the result")
-              raise SystemExit(1)
-          PY
+          ./scripts/openapi.sh
+          git diff --exit-code docs/openapi.json || {
+            echo "docs/openapi.json is stale: run scripts/openapi.sh and commit the result"; exit 1; }
       - name: spectral (style of the contract)
         run: npx --yes @stoplight/spectral-cli@6 lint docs/openapi.json -r .spectral.yaml --fail-severity=error
       - name: schemathesis (behaviour of the contract)
