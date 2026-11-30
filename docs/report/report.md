@@ -86,7 +86,8 @@ is not re-firing on the same track.
 
 ```json
 {
-  "ts": 1796015124.59, "camera_id": "663eee368a81", "zone_id": "48aba10275d7",
+  "ts": 1796015124.59, "type": "intrusion",
+  "camera_id": "663eee368a81", "zone_id": "48aba10275d7",
   "event_type": "enter", "decision": "enter", "object_class": "person",
   "confidence": 0.83, "frame_no": 1821, "track_id": 12,
   "snapshot": "snap/695ed31f….jpg", "clip": "clips/1796015719.282-663eee36-729.mp4",
@@ -94,8 +95,10 @@ is not re-firing on the same track.
 }
 ```
 
-`ts, camera_id, type, object_class, zone_id, confidence, frame_no, snapshot` are mandatory; `decision`,
+`ts, type, camera_id, object_class, zone_id, confidence, frame_no, snapshot` are mandatory; `decision`,
 `track_id`, `clip` and `evidence.reasons[]` are the bonus context that makes an event explainable a day later.
+`ts` is epoch **seconds** (float) rather than milliseconds: every consumer in the system — JSON, SQLite, the
+browser, retention arithmetic — handles one unit, and converting at the edge is where rounding bugs live.
 The snapshot is written before the row, so a row never points at a file that is not there; a client cannot pass
 `snapshot` as an input field, so it cannot point an event at a file of its choosing.
 

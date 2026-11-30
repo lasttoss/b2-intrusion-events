@@ -1,4 +1,9 @@
-"""SQLite storage. Single writer: the API process. The worker talks HTTP only."""
+"""SQLite storage. One writer on the request path: the API process.
+
+The worker holds no database handle at all -- it POSTs events and state, so a detection burst can never fight
+the console for the write lock. `maintenance` connects on a timer (prune + backup) with SQLite's busy timeout,
+which is the one deliberate exception and the reason that pass is `Nice=10`/idle-IO under systemd.
+"""
 from __future__ import annotations
 
 import json
@@ -42,6 +47,9 @@ CREATE INDEX IF NOT EXISTS notifications_due ON notifications(state, next_try_ts
 CREATE TABLE IF NOT EXISTS events (
     id           TEXT PRIMARY KEY,
     ts           REAL NOT NULL,
+    -- the event category the brief asks for ("intrusion"). Kept separate from event_type, which is the
+    -- state-machine stage (enter/dwell/exit): one is what happened, the other is how far it got.
+    type         TEXT NOT NULL DEFAULT 'intrusion',
     camera_id    TEXT NOT NULL,
     zone_id      TEXT,
     event_type   TEXT NOT NULL,
@@ -102,9 +110,9 @@ class Store:
         with self.conn() as con:
             con.executescript(SCHEMA)
             cols = {r["name"] for r in con.execute("PRAGMA table_info(events)")}
-            for col in ("clip",):
+            for col, ddl in (("clip", "TEXT"), ("type", "TEXT NOT NULL DEFAULT 'intrusion'")):
                 if col not in cols:                      # forward migration for an existing volume
-                    con.execute(f"ALTER TABLE events ADD COLUMN {col} TEXT")
+                    con.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
 
     # ---- cameras
     def list_cameras(self, only_enabled: bool = False) -> list[dict]:
@@ -248,12 +256,12 @@ class Store:
     def add_event(self, ev: dict, event_id: str | None = None) -> dict:
         eid = event_id or uuid.uuid4().hex
         with self.conn() as con:
-            con.execute("""INSERT INTO events (id,ts,camera_id,zone_id,event_type,object_class,
+            con.execute("""INSERT INTO events (id,ts,type,camera_id,zone_id,event_type,object_class,
                            confidence,frame_no,track_id,decision,evidence,snapshot,clip)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                        (eid, ev["ts"], ev["camera_id"], ev.get("zone_id"), ev["event_type"],
-                         ev["object_class"], ev["confidence"], ev["frame_no"], ev["track_id"],
-                         ev["decision"], json.dumps(ev["evidence"], ensure_ascii=False),
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (eid, ev["ts"], ev.get("type") or "intrusion", ev["camera_id"], ev.get("zone_id"),
+                         ev["event_type"], ev["object_class"], ev["confidence"], ev["frame_no"],
+                         ev["track_id"], ev["decision"], json.dumps(ev["evidence"], ensure_ascii=False),
                          ev.get("snapshot"), ev.get("clip")))
         out = dict(ev, id=eid)
         return out

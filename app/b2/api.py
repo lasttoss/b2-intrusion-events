@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Path as PathParam, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .db import Store
 
@@ -262,11 +262,17 @@ class CameraPatch(BaseModel):
 
 class ZoneIn(BaseModel):
     """A region of interest. Coordinates are normalized (0..1), which is why one zone definition works on a
-    720p preview and a 4 MP main stream from the same camera."""
+    720p preview and a 4 MP main stream from the same camera.
+
+    Two shapes are accepted because two are enough: a polygon (the console draws one) and a rectangle
+    `[x1, y1, x2, y2]` (the quick path for a caller that only wants "this half of the frame"). A rectangle is
+    stored as the equivalent four-point polygon, so the engine has one case to handle.
+    """
     camera_id: str
     name: str = Field(min_length=1, max_length=64)
     # each point is [x, y] in 0..1; three points is the minimum that can enclose an area
-    polygon: list[list[float]] = Field(min_length=3, max_length=64)
+    polygon: list[list[float]] = Field(default_factory=list, max_length=64)
+    rect: list[float] | None = Field(None, min_length=4, max_length=4)
     min_frames: int = Field(3, ge=1, le=120)
     dwell_s: float = Field(3.0, ge=0, le=3600)
     cooldown_s: float = Field(8.0, ge=0, le=3600)
@@ -279,11 +285,27 @@ class ZoneIn(BaseModel):
                 raise ValueError("each point must be [x, y] with both coordinates in 0..1")
         return v
 
+    @model_validator(mode="after")
+    def _polygon_or_rectangle(self):
+        if self.rect:
+            x1, y1, x2, y2 = self.rect
+            if any(not (0.0 <= c <= 1.0) for c in self.rect):
+                raise ValueError("rect coordinates must be in 0..1")
+            if x1 == x2 or y1 == y2:
+                raise ValueError("rect needs a non-zero width and height")
+            self.polygon = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+        if len(self.polygon) < 3:
+            raise ValueError("a zone needs a polygon of at least three points, or a rect")
+        return self
+
 
 class EventIn(BaseModel):
     # Bounds are not decoration: an unbounded integer overflows SQLite's INTEGER and used to surface as a
     # 500 from the insert (found by the contract fuzzer, pinned by tests/test_event_ingest.py).
     ts: float = Field(gt=0, allow_inf_nan=False)
+    # The brief's mandatory `type`: this service records intrusions, so the value is fixed rather than free
+    # text -- a client cannot write "test" into the event store and make the numbers meaningless.
+    type: str = Field("intrusion", pattern="^intrusion$")
     camera_id: str = Field(min_length=1)
     zone_id: str | None = None
     event_type: str = Field(min_length=1, max_length=32)

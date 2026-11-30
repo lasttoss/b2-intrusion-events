@@ -11,6 +11,15 @@ report:  ## rebuild docs/report/report.pdf and enforce the two-page budget
 verify:  ## run every gate the way CI does (lint, tests, contract, secrets, compose)
 	@./scripts/verify.sh
 
+image:  ## build the docker image locally (tag: b2-intrusion-events:dev)
+	@docker build -t b2-intrusion-events:dev -f app/Dockerfile .
+
+deploy:  ## run a pulled image: make deploy IMAGE=ghcr.io/<owner>/b2-intrusion-events:v1.0.0
+	@test -n "$(IMAGE)" || { echo "usage: make deploy IMAGE=ghcr.io/<owner>/b2-intrusion-events:v1.0.0"; exit 1; }
+	@IMAGE="$(IMAGE)" docker compose --profile multi pull
+	@IMAGE="$(IMAGE)" docker compose --profile multi up -d
+	@echo "deployed $(IMAGE); console on http://localhost:$${API_PORT:-8090}"
+
 help:            ## show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
 

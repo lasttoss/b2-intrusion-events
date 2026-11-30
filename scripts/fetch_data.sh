@@ -9,10 +9,13 @@ cd "$(dirname "$0")/.."
 
 DEST="${DATA_DIR:-data}"
 FROM=""
+ZIP=""
 for arg in "$@"; do
   case "$arg" in
     --from) shift; FROM="${1:-}";;
     --from=*) FROM="${arg#*=}";;
+    --zip) shift; ZIP="${1:-}";;
+    --zip=*) ZIP="${arg#*=}";;
     -h|--help) sed -n '2,6p' "$0"; exit 0;;
   esac
 done
@@ -21,6 +24,21 @@ done
 REQUIRED=( "Road_2.mp4:lane gate, person and vehicle traffic" "cctv3.mp4:aisle camera, 1270x720 (odd width, tests the publisher)" "factory1.mp4:factory floor, wide view" "factory2.mp4:second factory view" )
 
 mkdir -p "$DEST"
+
+# a zip is how the material usually arrives: unpack it somewhere temporary and copy only the four known names
+if [ -n "$ZIP" ]; then
+  [ -f "$ZIP" ] || { echo "no such zip: $ZIP"; exit 1; }
+  TMP_UNZIP="$(mktemp -d)"
+  trap 'rm -rf "$TMP_UNZIP"' EXIT
+  echo "unpacking $ZIP"
+  unzip -q -o "$ZIP" -d "$TMP_UNZIP" || { echo "unzip failed: $ZIP"; exit 1; }
+  # the archive may nest the clips one or two directories deep
+  for entry in "${REQUIRED[@]}"; do
+    name="${entry%%:*}"
+    found="$(find "$TMP_UNZIP" -name "$name" -type f -print -quit)"
+    [ -n "$found" ] && cp "$found" "$DEST/$name" && echo "copied  $name <- ${found#"$TMP_UNZIP"/}"
+  done
+fi
 missing=()
 for entry in "${REQUIRED[@]}"; do
   name="${entry%%:*}"; purpose="${entry#*:}"

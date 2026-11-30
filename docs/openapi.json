@@ -247,6 +247,12 @@
             "title": "Ts",
             "type": "number"
           },
+          "type": {
+            "default": "intrusion",
+            "pattern": "^intrusion$",
+            "title": "Type",
+            "type": "string"
+          },
           "zone_id": {
             "anyOf": [
               {
@@ -501,7 +507,7 @@
         "type": "object"
       },
       "ZoneIn": {
-        "description": "A region of interest. Coordinates are normalized (0..1), which is why one zone definition works on a\n720p preview and a 4 MP main stream from the same camera.",
+        "description": "A region of interest. Coordinates are normalized (0..1), which is why one zone definition works on a\n720p preview and a 4 MP main stream from the same camera.\n\nTwo shapes are accepted because two are enough: a polygon (the console draws one) and a rectangle\n`[x1, y1, x2, y2]` (the quick path for a caller that only wants \"this half of the frame\"). A rectangle is\nstored as the equivalent four-point polygon, so the engine has one case to handle.",
         "properties": {
           "camera_id": {
             "title": "Camera Id",
@@ -542,15 +548,29 @@
               "type": "array"
             },
             "maxItems": 64,
-            "minItems": 3,
             "title": "Polygon",
             "type": "array"
+          },
+          "rect": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rect"
           }
         },
         "required": [
           "camera_id",
-          "name",
-          "polygon"
+          "name"
         ],
         "title": "ZoneIn",
         "type": "object"

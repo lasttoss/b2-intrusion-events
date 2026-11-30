@@ -73,3 +73,23 @@ def test_reentry_after_cooldown_emits_enter():
     tr.box = (100, 400, 200, 500)
     feed(e, tr, 2.0, 4)
     assert [x.event_type for x in feed(e, tr, 2.7, 5)] == ["enter"]
+
+
+def test_a_rectangle_is_accepted_and_stored_as_a_polygon():
+    """The brief allows a rectangle as well as a polygon; the engine only ever sees a polygon."""
+    from b2.api import ZoneIn
+
+    zone = ZoneIn(camera_id="c1", name="half frame", rect=[0.0, 0.5, 1.0, 1.0])
+    assert zone.polygon == [[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]]
+
+
+def test_a_zone_needs_a_shape():
+    import pydantic
+    from b2.api import ZoneIn
+
+    for bad in ({}, {"rect": [0.1, 0.1, 0.1, 0.9]}, {"polygon": [[0.1, 0.1], [0.2, 0.2]]}):
+        try:
+            ZoneIn(camera_id="c1", name="z", **bad)
+        except pydantic.ValidationError:
+            continue
+        raise AssertionError(f"{bad} should have been rejected")

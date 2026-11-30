@@ -102,6 +102,20 @@ One worker replica on purpose (two would detect the same frames twice), `ReadWri
 (SQLite has one writer), API at two replicas so a rollout does not blink the console. `deploy/k8s/demo.yaml` is
 the demo input and should be deleted on a real site. Details and the reasoning: `docs/containers.md`.
 
+### Deploy a built image (no build on the target)
+
+The release workflow publishes `ghcr.io/<owner>/b2-intrusion-events` with tags `sha-<short>`, `dev` and, for a
+release tag, `vX.Y.Z` and `latest`. On the server:
+
+```bash
+make deploy IMAGE=ghcr.io/lasttoss/b2-intrusion-events:v1.0.0
+```
+
+That pulls and starts the same stack the build path starts; `docker compose --profile multi down` is still the
+way back. For Kubernetes, `deploy/k8s` defaults to the local tag because the validated path loads the image into
+`kind`; point it at the registry with `kustomize edit set image b2-intrusion-events=ghcr.io/lasttoss/b2-intrusion-events:v1.0.0`
+before `kubectl apply -k`.
+
 ## Configuration
 
 Everything is a variable in `.env.example`, with the reason written next to it; `tests/test_env_parity.py`

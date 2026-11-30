@@ -97,7 +97,10 @@ Snapshot JPEG + clip mp4 in a writer thread with a bounded queue. Measured cost 
 **Rejected:** inline encoding (loses a quarter of the throughput exactly when it matters — a busy scene).
 
 ### D7 — The worker never opens the database
-See §2. Two writers on one SQLite file is a lock bug waiting for the worst possible moment.
+See §2. Two writers on one SQLite file is a lock bug waiting for the worst possible moment. The precise claim,
+because "single writer" alone would be false: **the API is the only writer on the request path**, the worker holds
+no handle at all, and `maintenance` connects on a timer with SQLite's busy timeout to prune and back up — that is
+why it runs `Nice=10` and idle IO under systemd.
 **Rejected:** the worker writing rows directly (fewer HTTP calls, and the api becomes a read-only viewer that
 cannot enforce the schema).
 

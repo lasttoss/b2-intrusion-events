@@ -39,7 +39,7 @@ def client(tmp_path_factory):
 
 
 def _event(**over) -> dict:
-    base = {"ts": 1_700_000_000.0, "camera_id": "cam-x", "event_type": "enter",
+    base = {"ts": 1_700_000_000.0, "type": "intrusion", "camera_id": "cam-x", "event_type": "enter",
             "object_class": "person", "zone_id": "zone-x", "confidence": 0.8, "frame_no": 1,
             "track_id": 7, "decision": "enter", "evidence": {"reasons": ["centre_in_zone"]}}
     base.update(over)
@@ -100,3 +100,16 @@ def test_out_of_range_integer_is_a_422_not_a_500(client):
 
 def test_confidence_outside_zero_to_one_is_rejected(client):
     assert client.post("/api/events", json=_event(confidence=1.5)).status_code == 422
+
+
+def test_event_carries_the_mandatory_type_field(client):
+    """The brief's `type` is mandatory; the default exists so an old worker keeps working, not so it can vary."""
+    r = client.post("/api/events", json=_event())
+    assert r.status_code == 201
+    assert r.json()["type"] == "intrusion"
+    stored = client.get("/api/events?limit=1").json()[0]
+    assert stored["type"] == "intrusion"
+
+
+def test_event_type_cannot_be_something_else(client):
+    assert client.post("/api/events", json=_event(type="theft")).status_code == 422

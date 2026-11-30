@@ -353,11 +353,14 @@ class Engine:
                               cid, {"reasons": verdict.reasons, "zone_id": ev.zone_id,
                                     "track_id": ev.track.tid, "frame_no": ev.frame_no})
                 continue
-            base = {"ts": ev.ts, "camera_id": ev.camera_id, "zone_id": ev.zone_id,
+            # `type` and `decision` follow the brief: the category is always "intrusion", the decision is the
+            # state-machine stage. The verify score belongs in evidence, not in a field named "decision" --
+            # it was there, and it made the field mean two different things depending on who read it.
+            base = {"ts": ev.ts, "type": "intrusion", "camera_id": ev.camera_id, "zone_id": ev.zone_id,
                     "event_type": ev.event_type, "object_class": ev.track.cls_name,
                     "confidence": round(ev.track.best_conf, 3), "frame_no": ev.frame_no,
-                    "track_id": ev.track.tid, "decision": f"accepted(score={verdict.score})",
-                    "evidence": {**ev.evidence, "reasons": verdict.reasons,
+                    "track_id": ev.track.tid, "decision": ev.event_type,
+                    "evidence": {**ev.evidence, "reasons": verdict.reasons, "score": verdict.score,
                                  "bbox": [round(v, 1) for v in ev.track.box]}}
             clip_frames = list(self.clips.frames.get(cid, []))
             if self.writer.q.full():
