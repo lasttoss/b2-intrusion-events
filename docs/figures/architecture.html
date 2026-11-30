@@ -70,7 +70,7 @@
       POSTs events over HTTP to the api. The api is the only process that writes the SQLite database and the
       evidence directory under ./out, serves the browser console over HTTP and WebSocket, and fills an outbox
       that the notifier delivers to a webhook. A maintenance service prunes retention and takes the SQLite
-      backup. mediamtx plus four ffmpeg publishers exist only to give the demo something to detect.</desc>
+      backup. An optional Prometheus profile scrapes the api metrics endpoint and evaluates ten alert rules. mediamtx plus four ffmpeg publishers exist only to give the demo something to detect.</desc>
 
     <defs>
       <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
@@ -144,6 +144,9 @@
     <!-- notifier -> webhook : below the host boundary -->
     <path d="M 465,560 V 592 H 1130 V 564" fill="none" stroke="#2f5d8a" stroke-width="1.4" marker-end="url(#a-link)"/>
 
+    <!-- prometheus -> api : scrape (optional profile) -->
+    <path d="M 940,510 H 972 V 240 H 936" fill="none" stroke="#5a6070" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#a)"/>
+
     <!-- worker -->
     <rect x="340" y="180" width="250" height="120" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.28)" stroke-width="1.2"/>
     <text x="356" y="204" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">STATEFUL</text>
@@ -179,14 +182,24 @@
     <text x="356" y="510" fill="#5a6070" font-size="11">outbox poller</text>
     <text x="356" y="527" fill="#5a6070" font-size="11">retry ladder 5 s → 15 min</text>
 
+    <!-- prometheus (optional profile) -->
+    <rect x="620" y="466" width="320" height="88" rx="7" fill="#ffffff"
+          stroke="rgba(35,38,47,0.20)" stroke-dasharray="5,4"/>
+    <text x="636" y="490" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">MONITORING · OPTIONAL PROFILE</text>
+    <text x="636" y="514" fill="#23262f" font-size="14" font-weight="600">Prometheus</text>
+    <text x="636" y="533" fill="#5a6070" font-size="11">scrapes api:8080/api/metrics · 10 alert rules</text>
+    <text x="636" y="549" fill="#5a6070" font-size="11">its own UI on :9091 · Grafana not required</text>
+
     <!-- edge labels, placed off the lines -->
     <text x="270" y="206" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">RTSP</text>
     <text x="634" y="218" fill="#b2431f" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">HTTP</text>
-    <text x="812" y="326" fill="#b2431f" font-size="10" font-family="'Geist Mono', monospace">WRITES</text>
+    <text x="820" y="334" fill="#b2431f" font-size="10" font-family="'Geist Mono', monospace">WRITES</text>
     <text x="634" y="372" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">BACKUP</text>
     <text x="657" y="452" fill="#2f5d8a" font-size="10" font-family="'Geist Mono', monospace">POLL</text>
     <text x="974" y="206" fill="#2f5d8a" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">HTTP + WS</text>
     <text x="798" y="584" fill="#2f5d8a" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">HTTPS</text>
+
+    <text x="966" y="320" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">SCRAPE</text>
 
     <!-- the decision, stated once -->
     <rect x="40" y="644" width="1200" height="46" rx="6" fill="rgba(178,67,31,0.06)" stroke="rgba(178,67,31,0.28)"/>
@@ -199,7 +212,7 @@
   <div class="legend">
     <span><i class="swatch" style="border-top-color:#b2431f;border-top-width:3px"></i>the event path + the single writer</span>
     <span><i class="swatch" style="border-top-color:#2f5d8a"></i>browser and notification traffic</span>
-    <span><i class="swatch" style="border-top-color:#5a6070;border-top-style:dashed"></i>maintenance and demo-only inputs</span>
+    <span><i class="swatch" style="border-top-color:#5a6070;border-top-style:dashed"></i>maintenance, demo input, optional monitoring</span>
   </div>
 </div>
 </body>

@@ -14,7 +14,7 @@ writer of SQLite and ./out, serves the console over HTTP and WebSocket, and fill
 delivers to a webhook.](docs/figures/architecture.png)
 
 **Figure 1** — Containers, the direction of each call, and the single-writer rule. Solid accent = the event
-path, blue = browser and notification traffic, dashed = maintenance and the demo-only input.
+path, blue = browser and notification traffic, dashed = maintenance, the demo-only input and the optional monitoring profile.
 
 ## See it before installing it
 
@@ -153,6 +153,31 @@ An event carries `ts, camera_id, event_type, object_class, zone_id, confidence, 
 `decision (enter|dwell|exit)`, `track_id`, `clip` and `evidence.reasons[]` — the last one is what makes an event
 explainable: it records which gate the detection passed (anchor inside the polygon, class allowed, frames over
 the threshold, verification confidence).
+
+## Monitoring (optional, one profile)
+
+`/api/metrics` is always on; the Prometheus that scrapes it is not, because a demo box should not carry 200 MB
+of containers it never looks at. Start it when you want the numbers over time and the rules evaluated:
+
+```bash
+make monitor            # docker compose --profile monitor up -d prometheus
+open http://localhost:9091          # targets, rules, alerts, graph — no Grafana needed
+curl -s localhost:9091/api/v1/rules | jq '.data.groups[].rules[].name'
+```
+
+Verified on this host: target `b2-api` **up**, 31 series from `api:8080/api/metrics`, **4 groups / 10 rules**
+loaded from `deploy/monitor/alerts.yml`.
+
+| group | rules | what firing means |
+|---|---|---|
+| `b2-channels` | `ALERT_CHANNEL_DOWN`, `ALERT_CHANNEL_FLAPPING`, `ALERT_INFER_SLOW` | a camera is gone, a camera is cycling, or inference is slower than the SLO |
+| `b2-worker` | `ALERT_WORKER_SILENT`, `ALERT_MEMORY_PRESSURE` ×2, `ALERT_OOM_KILL` | no events arriving, memory above the warning or critical step, or a container actually died at 137 |
+| `b2-pipeline` | `ALERT_NO_EVENTS` | the pipeline is up but silent — the failure that looks healthy |
+| `b2-disk` | `ALERT_DISK_WARN`, `ALERT_DISK_CRIT` | clip retention is losing the race against ingest (85 % / 95 %) |
+
+Every alert name is the same code the API emits in `/api/alerts`, so a page, a log line and a rule all say
+`ALERT_CHANNEL_DOWN` and nothing has to be translated. Grafana is a second, separate profile
+(`--profile monitor --profile grafana`, empty data source on purpose) and is not required to see anything.
 
 ## Measurements (all on this host, logs in `docs/logs/`)
 

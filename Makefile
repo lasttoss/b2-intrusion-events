@@ -30,6 +30,10 @@ data:  ## put the four demo clips in ./data (DATA_ZIP=Video_BE.zip, or ARGS="--f
 models:  ## export the four ONNX sizes with ultralytics (needs torch; the 640 model is committed)
 	@./scripts/fetch_models.sh
 
+monitor:  ## optional Prometheus in front of /api/metrics (UI on :9091)
+	docker compose --profile monitor up -d prometheus
+	@printf 'prometheus: http://localhost:%s\n' "$${PROMETHEUS_PORT:-9091}"
+
 clean:  ## wipe generated state: stop the stack, empty ./out, keep the volume source in git
 	@docker compose --profile multi down 2>/dev/null || true
 	@rm -rf out && mkdir -p out && touch out/.gitkeep
