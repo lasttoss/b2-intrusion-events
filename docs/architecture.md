@@ -9,21 +9,10 @@ One host runs a camera-analytics stack: RTSP streams in, intrusion events out, a
 Nothing in it needs a second machine, and the numbers in `docs/measurements.md` are what decide when that
 stops being true.
 
-```
- ffmpeg loops a sample clip ──► RTSP (mediamtx) ──► worker ──────────────────────────────┐
-                                                     decode  ─ frames/s per channel     │
-                                                     detect  ─ YOLOv8n ONNX (640)        │
-                                                     track   ─ IoU ids across frames     │
-                                                     zone    ─ outside→enter→dwell→exit  │
-                                                     verify  ─ hard gates + reasons      │
-                                                          │                              │
-                                          POST /api/events │  + snapshot jpg + clip mp4   │
-                                                          ▼                              │
-                                                     api (FastAPI + SQLite WAL) ─────────┘
-                                                          │  GET /api/events  ·  WS /ws/events
-                                                          ▼
-                                                     browser console
-```
+![Container architecture: worker, api, SQLite, maintenance and notifier inside one compose network; the api
+is the only writer of the database and of ./out.](figures/architecture.png)
+
+**Figure 1** — The five roles and who may talk to whom. Detail on each boundary is in §2 and §5.
 
 ## 2. Five roles, and what each one is not allowed to do
 

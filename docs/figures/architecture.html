@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<!-- diagram-meta {"sources":["app/b2/api.py","app/b2/worker.py","app/b2/maintenance.py","app/b2/notify.py","compose.yaml"],"renders":["docs/figures/architecture.png"]} -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B2 intrusion events · container architecture</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --paper: #f6f5f2;
+    --ink: #23262f;
+    --muted: #5a6070;
+    --rule: rgba(35,38,47,0.12);
+    --accent: #b2431f;
+    --link: #2f5d8a;
+    --sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono: 'Geist Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', monospace;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2.5rem 2rem;
+  }
+  .frame { max-width: 1320px; width: 100%; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.4rem;
+  }
+  h1 {
+    font-size: 1.55rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    margin-bottom: 1.1rem;
+  }
+  .diagram-container { width: 100%; overflow-x: auto; }
+  svg { width: 100%; min-width: 1280px; display: block; }
+  .legend {
+    margin-top: 0.9rem;
+    display: flex;
+    gap: 1.6rem;
+    flex-wrap: wrap;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 0.45rem; }
+  .swatch { width: 26px; height: 0; border-top-width: 2px; border-top-style: solid; display: inline-block; }
+</style>
+</head>
+<body>
+<div class="frame">
+  <p class="eyebrow">Architecture · B2 intrusion events</p>
+  <h1>One host, one image, one database writer</h1>
+
+  <div class="diagram-container">
+  <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img"
+       aria-labelledby="arch-title arch-desc">
+    <title id="arch-title">B2 intrusion events container architecture</title>
+    <desc id="arch-desc">RTSP cameras feed a worker that decodes, detects, tracks and evaluates zones, then
+      POSTs events over HTTP to the api. The api is the only process that writes the SQLite database and the
+      evidence directory under ./out, serves the browser console over HTTP and WebSocket, and fills an outbox
+      that the notifier delivers to a webhook. A maintenance service prunes retention and takes the SQLite
+      backup. mediamtx plus four ffmpeg publishers exist only to give the demo something to detect.</desc>
+
+    <defs>
+      <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+        <circle cx="1" cy="1" r="0.9" fill="rgba(35,38,47,0.10)"/>
+      </pattern>
+      <marker id="a" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+        <polygon points="0 0, 9 3.5, 0 7" fill="#5a6070"/>
+      </marker>
+      <marker id="a-accent" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+        <polygon points="0 0, 9 3.5, 0 7" fill="#b2431f"/>
+      </marker>
+      <marker id="a-link" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+        <polygon points="0 0, 9 3.5, 0 7" fill="#2f5d8a"/>
+      </marker>
+    </defs>
+
+    <rect width="1280" height="720" fill="#f6f5f2"/>
+    <rect width="1280" height="720" fill="url(#dots)" opacity="0.5"/>
+
+    <!-- host boundary -->
+    <rect x="300" y="120" width="680" height="500" rx="10"
+          fill="rgba(35,38,47,0.025)" stroke="rgba(35,38,47,0.22)" stroke-width="1.2"/>
+    <rect x="322" y="110" width="212" height="20" rx="4" fill="#f6f5f2" stroke="rgba(35,38,47,0.16)"/>
+    <text x="428" y="124" fill="#5a6070" font-size="11" font-family="'Geist Mono', monospace"
+          text-anchor="middle" letter-spacing="0.12em">ONE HOST · COMPOSE NETWORK</text>
+
+    <!-- external: cameras (left, top) -->
+    <rect x="40" y="170" width="200" height="92" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.20)"/>
+    <text x="56" y="194" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">INPUT</text>
+    <text x="56" y="218" fill="#23262f" font-size="14" font-weight="600">RTSP cameras ×4</text>
+    <text x="56" y="238" fill="#5a6070" font-size="11">24–30 fps · H.264</text>
+    <text x="56" y="254" fill="#5a6070" font-size="11">no on-camera AI</text>
+
+    <!-- external: demo input (left, below cameras, dashed = demo only) -->
+    <rect x="40" y="300" width="200" height="100" rx="7" fill="#ffffff"
+          stroke="rgba(35,38,47,0.20)" stroke-dasharray="5,4"/>
+    <text x="56" y="324" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">DEMO ONLY</text>
+    <text x="56" y="348" fill="#23262f" font-size="13" font-weight="600">mediamtx + ffmpeg</text>
+    <text x="56" y="367" fill="#5a6070" font-size="11">loops four sample clips</text>
+    <text x="56" y="383" fill="#5a6070" font-size="11">into RTSP paths</text>
+
+    <!-- external: console (right, top) -->
+    <rect x="1020" y="170" width="220" height="96" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.20)"/>
+    <text x="1036" y="194" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">HUMAN</text>
+    <text x="1036" y="218" fill="#23262f" font-size="14" font-weight="600">Console (browser)</text>
+    <text x="1036" y="238" fill="#5a6070" font-size="11">live tiles · event table</text>
+    <text x="1036" y="254" fill="#5a6070" font-size="11">evidence · alerts</text>
+
+    <!-- external: webhook (right, bottom) -->
+    <rect x="1020" y="470" width="220" height="92" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.20)"/>
+    <text x="1036" y="494" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">OUTSIDE</text>
+    <text x="1036" y="518" fill="#23262f" font-size="14" font-weight="600">Webhook receiver</text>
+    <text x="1036" y="538" fill="#5a6070" font-size="11">Kakao Work or any JSON</text>
+    <text x="1036" y="554" fill="#5a6070" font-size="11">URL · log transport = none</text>
+
+    <!-- arrows: one orthogonal channel each -->
+    <!-- cameras -> worker -->
+    <path d="M 240,216 H 338" fill="none" stroke="#5a6070" stroke-width="1.6" marker-end="url(#a)"/>
+    <!-- demo -> cameras (loop of clips) -->
+    <path d="M 140,300 V 264" fill="none" stroke="#5a6070" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#a)"/>
+    <!-- worker -> api : the event POST -->
+    <path d="M 590,230 H 678" fill="none" stroke="#b2431f" stroke-width="2.4" marker-end="url(#a-accent)"/>
+    <!-- api -> sqlite : the single writer -->
+    <path d="M 805,300 V 338" fill="none" stroke="#b2431f" stroke-width="2.4" marker-end="url(#a-accent)"/>
+    <!-- maintenance -> sqlite : backup + prune -->
+    <path d="M 590,382 H 678" fill="none" stroke="#5a6070" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#a)"/>
+    <!-- notifier -> api : poll the outbox (channel x=650, clear of the boxes) -->
+    <path d="M 590,508 H 650 V 272 H 678" fill="none" stroke="#2f5d8a" stroke-width="1.4" marker-end="url(#a-link)"/>
+    <!-- api -> console -->
+    <path d="M 930,216 H 1018" fill="none" stroke="#2f5d8a" stroke-width="1.4" marker-end="url(#a-link)"/>
+    <!-- notifier -> webhook : below the host boundary -->
+    <path d="M 465,560 V 592 H 1130 V 564" fill="none" stroke="#2f5d8a" stroke-width="1.4" marker-end="url(#a-link)"/>
+
+    <!-- worker -->
+    <rect x="340" y="180" width="250" height="120" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.28)" stroke-width="1.2"/>
+    <text x="356" y="204" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">STATEFUL</text>
+    <text x="356" y="228" fill="#23262f" font-size="15" font-weight="600">worker</text>
+    <text x="356" y="249" fill="#5a6070" font-size="11">decode → YOLOv8n → track</text>
+    <text x="356" y="266" fill="#5a6070" font-size="11">→ zone FSM → verify</text>
+    <text x="356" y="287" fill="#b2431f" font-size="11" font-family="'Geist Mono', monospace">never opens SQLite</text>
+
+    <!-- api -->
+    <rect x="680" y="180" width="250" height="120" rx="7" fill="#ffffff" stroke="#b2431f" stroke-width="1.8"/>
+    <text x="696" y="204" fill="#b2431f" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">SINGLE WRITER</text>
+    <text x="696" y="228" fill="#23262f" font-size="15" font-weight="600">api · FastAPI</text>
+    <text x="696" y="249" fill="#5a6070" font-size="11">REST + OpenAPI · WS /ws/events</text>
+    <text x="696" y="266" fill="#5a6070" font-size="11">console files · SLO watcher</text>
+    <text x="696" y="287" fill="#5a6070" font-size="11">debug bundle · outbox</text>
+
+    <!-- sqlite -->
+    <rect x="680" y="340" width="250" height="100" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.28)"/>
+    <text x="696" y="364" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" letter-spacing="0.1em">STATE ON DISK</text>
+    <text x="696" y="388" fill="#23262f" font-size="14" font-weight="600">SQLite (WAL)</text>
+    <text x="696" y="408" fill="#5a6070" font-size="11">events · cameras · zones · outbox</text>
+    <text x="696" y="425" fill="#5a6070" font-size="11">./out/snap · ./out/clips</text>
+
+    <!-- maintenance -->
+    <rect x="340" y="342" width="250" height="80" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.24)"/>
+    <text x="356" y="366" fill="#23262f" font-size="14" font-weight="600">maintenance</text>
+    <text x="356" y="386" fill="#5a6070" font-size="11">retention · sqlite .backup</text>
+    <text x="356" y="403" fill="#5a6070" font-size="11">every 6 h · 7/30/90 day tiers</text>
+
+    <!-- notifier -->
+    <rect x="340" y="466" width="250" height="84" rx="7" fill="#ffffff" stroke="rgba(35,38,47,0.24)"/>
+    <text x="356" y="490" fill="#23262f" font-size="14" font-weight="600">notifier</text>
+    <text x="356" y="510" fill="#5a6070" font-size="11">outbox poller</text>
+    <text x="356" y="527" fill="#5a6070" font-size="11">retry ladder 5 s → 15 min</text>
+
+    <!-- edge labels, placed off the lines -->
+    <text x="270" y="206" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">RTSP</text>
+    <text x="634" y="218" fill="#b2431f" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">HTTP</text>
+    <text x="812" y="326" fill="#b2431f" font-size="10" font-family="'Geist Mono', monospace">WRITES</text>
+    <text x="634" y="372" fill="#5a6070" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">BACKUP</text>
+    <text x="657" y="452" fill="#2f5d8a" font-size="10" font-family="'Geist Mono', monospace">POLL</text>
+    <text x="974" y="206" fill="#2f5d8a" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">HTTP + WS</text>
+    <text x="798" y="584" fill="#2f5d8a" font-size="10" font-family="'Geist Mono', monospace" text-anchor="middle">HTTPS</text>
+
+    <!-- the decision, stated once -->
+    <rect x="40" y="644" width="1200" height="46" rx="6" fill="rgba(178,67,31,0.06)" stroke="rgba(178,67,31,0.28)"/>
+    <text x="60" y="666" fill="#b2431f" font-size="12" font-weight="600">The decision that shapes everything else:</text>
+    <text x="60" y="684" fill="#5a6070" font-size="11">the worker never opens the database. One writer means a worker restart cannot take a lock or lose history,
+      and the worker is the only service that restarts often.</text>
+  </svg>
+  </div>
+
+  <div class="legend">
+    <span><i class="swatch" style="border-top-color:#b2431f;border-top-width:3px"></i>the event path + the single writer</span>
+    <span><i class="swatch" style="border-top-color:#2f5d8a"></i>browser and notification traffic</span>
+    <span><i class="swatch" style="border-top-color:#5a6070;border-top-style:dashed"></i>maintenance and demo-only inputs</span>
+  </div>
+</div>
+</body>
+</html>

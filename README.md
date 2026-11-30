@@ -6,15 +6,15 @@ console that lets a person check the system without reading a log or opening a s
 One host, one compose file, one image. The API, the worker, the notifier and the demo publishers are the same
 image with different commands, which is why the deployment has one thing to build and one thing to roll back.
 
-```
-RTSP sources ──► worker (decode · YOLOv8n · track · RoI state machine · verify)
-                    │  HTTP only, never SQLite
-                    ▼
-                 API ──► SQLite (events, cameras, zones, activity, outbox) + snapshots + clips
-                    │
-                    ├──► console (vanilla JS, served by the API)
-                    └──► notifier ──► log | webhook | kakao_work_webhook
-```
+Five processes in one image, and one of them owns the database — the split below is the design decision
+everything else follows from.
+
+![Container architecture: RTSP cameras feed the worker, which POSTs events to the api; the api is the only
+writer of SQLite and ./out, serves the console over HTTP and WebSocket, and fills the outbox the notifier
+delivers to a webhook.](docs/figures/architecture.png)
+
+**Figure 1** — Containers, the direction of each call, and the single-writer rule. Solid accent = the event
+path, blue = browser and notification traffic, dashed = maintenance and the demo-only input.
 
 ## See it before installing it
 
