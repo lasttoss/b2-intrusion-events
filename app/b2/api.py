@@ -8,11 +8,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, HTTPException, Path as PathParam, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Path as PathParam, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -23,6 +25,7 @@ OUT = Path(os.getenv("OUT_DIR", "/out"))
 DB = os.getenv("DB_PATH", str(OUT / "b2.db"))
 FRAME_DIR = OUT / "live"
 SNAP_DIR = OUT / "snap"
+CLIPS_DIR = OUT / "clips"
 
 API_TOKEN = os.getenv("API_TOKEN", "").strip()
 # An annotated 512-wide JPEG is ~40 KB, a full-frame one ~200 KB; 8 MB is generous for a real camera and
@@ -113,6 +116,18 @@ def evaluate_slo() -> list[dict]:
                                    "peak_mem_pct": r["peak_mem_pct"], "gap_s": r["gap_s"],
                                    "restarts_total": WORKER["restarts"]}})
 
+    # Disk pressure is measured by the maintenance service (it owns retention and runs the pass that can
+    # clear it); this rule only surfaces the newest row so /api/alerts and the console banner include it.
+    disk_rows = [a for a in store.list_activity(component="maintenance", limit=20)
+                 if a["code"] in DISK_CODES]
+    if disk_rows and now - disk_rows[0]["ts"] <= SLO["disk_alert_ttl_s"] \
+            and disk_rows[0]["code"].startswith("ALERT_"):
+        row = disk_rows[0]
+        alerts.append({"code": row["code"],
+                       "severity": "critical" if row["code"].endswith("CRIT") else "warning",
+                       "camera_id": None, "message": row["message"],
+                       "context": json.loads(row["context"]) if row["context"] else {}})
+
     connected = [c for c in cams if status.get(c["id"], {}).get("state") == "connected"]
     if connected:
         events = store.list_events(limit=1)
@@ -163,8 +178,8 @@ async def lifespan(_: FastAPI):
 
 
 TAGS = [
-    {"name": "cameras", "description": "Camera registry and per-channel state. The worker polls this "
-                                       "list every 5 s; nothing is configured by editing files."},
+    {"name": "cameras", "description": "Camera registry and per-channel state. The worker polls "
+                                       "`/api/plan` every CAMERA_POLL_S; nothing is configured by editing files."},
     {"name": "zones", "description": "Regions of interest per camera, in normalised [0,1] polygon "
                                      "coordinates. A zone belongs to exactly one camera."},
     {"name": "events", "description": "Intrusion events. Each row carries the decision and the reasons "
@@ -191,11 +206,12 @@ app = FastAPI(
         "3. The browser reads the registry, the ledger of events and a live JPEG stream, and receives "
         "pushes over `/ws/events`.\n\n"
         "**Conventions**: timestamps are Unix seconds (float, UTC). Polygons are `[[x, y], …]` in "
-        "[0,1] of the analysed frame. `decision` is `accepted(score=…)`; `evidence.reasons` lists every "
-        "gate that ran. Mutating calls need `X-API-Key` when `API_TOKEN` is set.\n\n"
+        "[0,1] of the analysed frame. `decision` is the zone stage the worker recorded (`enter` | `dwell` | "
+        "`exit`); the verify score lives in `evidence.score`, and `evidence.reasons` lists every gate that ran. Mutating calls need `X-API-Key` when `API_TOKEN` is set.\n\n"
         "Async (push) contract: `/asyncapi.yaml`."
     ),
-    contact={"name": "Tran Trung Dung", "email": "3w.rain@gmail.com"},
+    contact={"name": "Tran Trung Dung",
+              "url": "https://github.com/lasttoss/b2-intrusion-events"},
     license_info={"name": "MIT"},
     openapi_tags=TAGS,
 )
@@ -217,6 +233,7 @@ BAD_BODY = {400: {"description": "the request body is not parseable JSON"}}
 EVENT_BAD = {400: {"description": "the snapshot is not valid base64 or not a JPEG"},
              413: {"description": "the snapshot is larger than MAX_SNAPSHOT_BYTES"}}
 NOT_FOUND_OR_BAD_BODY = {**NOT_FOUND, **BAD_BODY}
+UNAUTHORIZED = {401: {"description": "API_TOKEN is set and X-API-Key is missing or wrong"}}
 # Event ids are uuid4 hex; the media routes check the shape before touching the filesystem.
 EID_RE = r"^[0-9a-f]{32}$"   # event ids are uuid4 hex; the shape is part of the contract
 
@@ -227,6 +244,67 @@ def _is_file(path: Path) -> bool:
         return path.is_file()
     except OSError:
         return False
+
+
+# The worker names a clip `<ts>.<millis>-<camera>-<track>.mp4` and posts it as `clips/<name>`, so the dot
+# belongs in the character class. No slash can match, which is what keeps a validated name in one directory;
+# the resolved path is checked as well, because a name is not the only way out of a directory.
+CLIP_RE = re.compile(r"^clips/[A-Za-z0-9._-]+\.mp4$")
+
+
+def redact_rtsp(url: str) -> str:
+    """The same URL without the userinfo: scheme, host, port and path survive, the credential does not.
+
+    One function owns this, because two answers to "does this endpoint leak the camera password" is how
+    `debug_bundle` and `/api/cameras` came to disagree. The real URL stays server-side, for the worker.
+    """
+    try:
+        u = urlparse(url or "")
+        if not u.hostname:
+            return "unparsable"
+        port = f":{u.port}" if u.port else ""
+        return f"{u.scheme}://{u.hostname}{port}/{u.path.lstrip('/')}"
+    except ValueError:                      # a port that is not a port: 99999999999, "http", ""
+        return "unparsable"
+
+
+def _public_camera(cam: dict) -> dict:
+    """A camera row as a client may see it: every read response goes through here."""
+    return {**cam, "rtsp_url": redact_rtsp(cam.get("rtsp_url") or "")}
+
+
+def _clip_name_ok(rel: str | None) -> bool:
+    return bool(rel) and CLIP_RE.match(rel) is not None
+
+
+def _clip_rel(rel: str | None) -> str | None:
+    """Keep the clip name the worker could have written, or None.
+
+    This field arrives in a request body and used to be trusted: `../../etc/passwd` travelled from the POST
+    into the FileResponse of `/api/events/{id}/clip`. Same rule as `snapshot`, whose path is server-made.
+    """
+    if not _clip_name_ok(rel):
+        return None
+    try:
+        if not (OUT / rel).resolve().is_relative_to(CLIPS_DIR.resolve()):
+            return None
+    except OSError:
+        return None
+    return rel
+
+
+def _clip_path(rel: str | None) -> Path | None:
+    """The file a clip row points at, or None. Checked again on read: a stored row can predate the check."""
+    if not _clip_name_ok(rel):
+        return None
+    try:
+        path = (OUT / rel).resolve()
+    except OSError:
+        return None
+    if not path.is_relative_to(CLIPS_DIR.resolve()) or not path.is_file():
+        return None
+    return path
+
 
 @app.middleware("http")
 async def require_token(request, call_next):
@@ -399,9 +477,8 @@ async def ws_events(ws: WebSocket):
 
 
 # --------------------------------------------------------------------- cameras
-@app.get("/api/cameras", tags=["cameras"])
-def list_cameras():
-    """Every registered camera with its RoI count, connection state, read FPS and last error. This doubles as the worker's plan, so a change here is picked up within CAMERA_POLL_S."""
+def _cameras_with_status() -> list[dict]:
+    """The registry merged with the state the worker posts, in the one shape both views below share."""
     status = store.list_status()
     out = []
     for cam in store.list_cameras():
@@ -414,20 +491,42 @@ def list_cameras():
     return out
 
 
+@app.get("/api/cameras", tags=["cameras"])
+def list_cameras():
+    """Every registered camera with its connection state, read FPS and last error.
+
+    `rtsp_url` comes back without the userinfo: a camera URL carries a credential and this read is open by
+    design. The worker's plan, which does need the real URL to open the stream, is `/api/plan`.
+    """
+    return [_public_camera(cam) for cam in _cameras_with_status()]
+
+
+@app.get("/api/plan", tags=["cameras"], responses=UNAUTHORIZED)
+def worker_plan(request: Request):
+    """The worker's plan: the same rows with the real RTSP URLs it has to open, polled every CAMERA_POLL_S.
+
+    The only read route that carries camera credentials, so the only one gated when API_TOKEN is set: with a
+    token in force, an unauthenticated caller gets the redacted view from `/api/cameras` and no more.
+    """
+    if API_TOKEN and request.headers.get("x-api-key") != API_TOKEN:
+        raise HTTPException(401, "missing or wrong X-API-Key")
+    return _cameras_with_status()
+
+
 @app.get("/api/cameras/{cid}", tags=["cameras"], responses=NOT_FOUND)
 def get_camera(cid: str):
-    """One camera by id."""
+    """One camera by id, with a redacted `rtsp_url` for the same reason as the list."""
     cam = store.get_camera(cid)
     if not cam:
         raise HTTPException(404, "camera not found")
-    return cam
+    return _public_camera(cam)
 
 
 @app.post("/api/cameras", status_code=201, tags=["cameras"], responses=BAD_BODY)
 def create_camera(payload: CameraIn):
     """Register a camera. Idempotent on rtsp_url: the same address twice returns the existing row instead of a duplicate."""
-    return store.create_camera(payload.name, payload.rtsp_url, payload.resolution,
-                               payload.target_fps, payload.every_n)
+    return _public_camera(store.create_camera(payload.name, payload.rtsp_url, payload.resolution,
+                                              payload.target_fps, payload.every_n))
 
 
 @app.patch("/api/cameras/{cid}", tags=["cameras"], responses=NOT_FOUND_OR_BAD_BODY)
@@ -435,7 +534,7 @@ def patch_camera(cid: str, payload: CameraPatch):
     """Change a camera's stride, target FPS, name or enabled flag without re-registering it."""
     if not store.get_camera(cid):
         raise HTTPException(404, "camera not found")
-    return store.update_camera(cid, payload.model_dump(exclude_none=True))
+    return _public_camera(store.update_camera(cid, payload.model_dump(exclude_none=True)))
 
 
 @app.delete("/api/cameras/{cid}", status_code=204, tags=["cameras"], responses=NOT_FOUND)
@@ -486,22 +585,14 @@ def activity_summary(window_s: int = 900):
 async def debug_bundle(activity_limit: int = 300):
     """Everything an on-call engineer needs to hand over a problem without SSH.
 
-    Deliberately contains no secrets: RTSP URLs are reduced to host:port, because camera
-    credentials live in URLs and a support bundle gets pasted into tickets.
+    Deliberately contains no secrets: RTSP URLs go through `redact_rtsp`, because camera credentials live in
+    URLs and a support bundle gets pasted into tickets.
     """
-    def scrub(url: str) -> str:
-        try:
-            from urllib.parse import urlparse
-            u = urlparse(url)
-            return f"{u.scheme}://{u.hostname}:{u.port or ''}/{u.path.lstrip('/')}".replace("//", "//").rstrip(":")
-        except Exception:
-            return "unparsable"
-
     cameras = []
     status = store.list_status()
     for cam in store.list_cameras():
         st = status.get(cam["id"], {})
-        cameras.append({"id": cam["id"], "name": cam["name"], "rtsp": scrub(cam["rtsp_url"]),
+        cameras.append({"id": cam["id"], "name": cam["name"], "rtsp": redact_rtsp(cam["rtsp_url"]),
                         "every_n": cam["every_n"], "enabled": bool(cam["enabled"]),
                         "state": st.get("state"), "read_fps": st.get("fps"),
                         "infer_ms": st.get("infer_ms"), "restarts": st.get("restarts", 0),
@@ -550,6 +641,10 @@ WORKER: dict = {"boot_id": None, "last_seen": 0.0, "mem": {}, "pid": None,
                 "restart_history": []}   # [{ts, probable_oom, previous_boot, evidence}]
 
 SLO.update({"worker_silent_s": 15.0, "memory_warn_pct": 85.0, "memory_crit_pct": 95.0})
+# A disk row is written once an hour while the volume stays over a threshold and once when it recovers, so the
+# TTL only has to outlive one maintenance interval (6 h) plus slack, not the whole incident.
+SLO["disk_alert_ttl_s"] = 12 * 3600.0
+DISK_CODES = ("ALERT_DISK_WARN", "ALERT_DISK_CRIT", "DISK_RECOVERED")
 
 
 @app.post("/api/worker/health", tags=["health"], responses=BAD_BODY)
@@ -656,6 +751,15 @@ def notify_stats():
     return store.notification_stats()
 
 
+def _disk_used_pct() -> float:
+    """Used percentage of the volume holding `/out`, the same measurement maintenance alerts on."""
+    from .maintenance import disk_state           # local: api must import without the maintenance module
+    try:
+        return disk_state(OUT)["used_pct"]
+    except OSError:                                # a missing mount must not break the scrape
+        return 0.0
+
+
 @app.get("/api/metrics", response_class=Response, tags=["health"])
 def metrics():
     """Tiny Prometheus text endpoint — enough to scrape channel health from day one."""
@@ -680,6 +784,12 @@ def metrics():
     lines.append(f'b2_worker_up {1 if WORKER["last_seen"] and (now - WORKER["last_seen"]) < SLO["worker_silent_s"] else 0}')
     lines.append("# TYPE b2_worker_memory_bytes gauge")
     lines.append(f'b2_worker_memory_bytes {(mem.get("rss_mb") or 0) * 1024 * 1024}')
+    lines.append("# TYPE b2_worker_memory_pct gauge")
+    lines.append(f'b2_worker_memory_pct {mem.get("used_pct") or 0}')
+    lines.append("# TYPE b2_events_total gauge")
+    lines.append(f'b2_events_total {sum(store.event_counts()["by_type"].values())}')
+    lines.append("# TYPE b2_disk_used_pct gauge")
+    lines.append(f'b2_disk_used_pct{{volume="out"}} {_disk_used_pct()}')
     lines.append("# TYPE b2_worker_oom_kills_total counter")
     lines.append(f'b2_worker_oom_kills_total {WORKER["last_oom_kills"]}')
     lines.append("# TYPE b2_worker_restarts_total counter")
@@ -762,7 +872,10 @@ async def create_event(payload: EventIn):
     # the response shape must not depend on whether a snapshot existed: a caller reading `snapshot` gets
     # null instead of a KeyError
     data.setdefault("snapshot", None)
-    data.setdefault("clip", None)
+    # `clip` is the one path a client supplies, and it used to be joined straight onto OUT and served by a
+    # FileResponse. Only the name the worker writes survives; anything else is dropped, as an unknown
+    # `snapshot` always was.
+    data["clip"] = _clip_rel(data.get("clip"))
     ev = store.add_event(data, event_id=eid)
     await hub.broadcast({"type": "event", **ev})
     # The outbox row is written after the event row, inside the same request: if the process dies between
@@ -792,9 +905,8 @@ def event_clip(eid: str = PathParam(..., pattern=EID_RE)):
     ev = store.get_event(eid)
     if ev is None:
         raise HTTPException(404, "event not found")
-    rel = ev.get("clip") or ""
-    path = (OUT / rel) if rel else None
-    if path is None or not path.exists():
+    path = _clip_path(ev.get("clip"))
+    if path is None:
         raise HTTPException(404, "no clip for this event")
     return FileResponse(path, media_type="video/mp4")
 
@@ -884,6 +996,31 @@ def system_info():
     return {"load1": load1, "load5": load5, "load15": load15,
             "mem_total_mb": round(mem_total / 1024), "mem_available_mb": round(mem_avail / 1024),
             "mem_used_pct": round(used_pct, 1), "cpu_count": os.cpu_count()}
+
+
+def _asyncapi_file() -> Path | None:
+    """Where `docs/asyncapi.yaml` lives: repo checkout first, then the path the image copies it to."""
+    here = Path(__file__).resolve()
+    candidates = []
+    configured = os.getenv("ASYNCAPI_PATH", "").strip()
+    if configured:
+        candidates.append(Path(configured))
+    candidates += [here.parents[2] / "docs" / "asyncapi.yaml",     # app/b2/api.py -> <repo>/docs
+                   here.parents[1] / "docs" / "asyncapi.yaml"]     # /srv/b2/api.py -> /srv/docs
+    return next((path for path in candidates if path.is_file()), None)
+
+
+@app.get("/asyncapi.yaml", include_in_schema=False, response_class=Response)
+def asyncapi_contract():
+    """The push contract (WebSocket feed + notification webhook) as YAML.
+
+    Swagger UI cannot render AsyncAPI, so the info description links here instead of pretending the REST
+    document covers the socket. Serving the committed file is what turns that link from a 404 into a spec.
+    """
+    path = _asyncapi_file()
+    if path is None:
+        raise HTTPException(404, "asyncapi.yaml is not shipped in this image")
+    return Response(path.read_text(encoding="utf-8"), media_type="application/yaml")
 
 
 @app.get("/favicon.ico", include_in_schema=False)

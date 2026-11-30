@@ -9,6 +9,7 @@ Design choices that matter when a single host has to carry many cameras:
 from __future__ import annotations
 
 import base64
+import json
 import os
 import queue
 import subprocess
@@ -47,6 +48,9 @@ CLIP_FPS = float(os.getenv("CLIP_FPS", "5"))
 VERBOSE = os.getenv("VERBOSE", "0") == "1"
 BOOT_ID = f"{int(time.time())}-{os.getpid()}"
 HEALTH_EVERY_S = float(os.getenv("HEALTH_EVERY_S", "3"))
+# Local liveness proof: a file the container healthchecks and the k8s exec probe can read when the API is
+# unreachable. It lives on /out with the snapshots, so no extra volume and no extra endpoint.
+HEARTBEAT = os.path.join(OUT_DIR, "worker-heartbeat.json")
 MEMORY_WARN_PCT = float(os.getenv("MEMORY_WARN_PCT", "80"))
 MEMORY_CRIT_PCT = float(os.getenv("MEMORY_CRIT_PCT", "92"))
 MEMORY_PRESSURE_MB = int(os.getenv("MEMORY_PRESSURE_MB", "0"))   # drill only
@@ -177,7 +181,9 @@ class Reader(threading.Thread):
 
 # --------------------------------------------------------------------- control
 def fetch_plan(client: httpx.Client) -> list[dict]:
-    cams = client.get(f"{API}/api/cameras").json()
+    # `/api/plan`, not `/api/cameras`: the registry the console reads has the camera credentials redacted on
+    # purpose, and a redacted RTSP URL cannot be opened. This is the machine view that still has them.
+    cams = client.get(f"{API}/api/plan", headers=HEADERS).json()
     plan = []
     for cam in cams:
         if not cam.get("enabled", 1):
@@ -211,6 +217,21 @@ def post_status(client: httpx.Client, ch: Channel, infer_ms: float | None) -> No
         pass
 
 
+def write_heartbeat(mem: dict | None = None) -> bool:
+    """Write the heartbeat file atomically and never raise: a full disk must not stop detection.
+
+    `os.replace` means a probe reads either the previous beat or the new one, never half a JSON document.
+    """
+    try:
+        tmp = HEARTBEAT + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"boot_id": BOOT_ID, "pid": os.getpid(), "ts": time.time(), "mem": mem or {}}, fh)
+        os.replace(tmp, HEARTBEAT)
+        return True
+    except OSError:
+        return False
+
+
 def post_health(client: httpx.Client) -> None:
     """Heartbeat with the cgroup numbers. The API turns gaps and boot changes into evidence."""
     mem = memory_state()
@@ -221,6 +242,7 @@ def post_health(client: httpx.Client) -> None:
         client.post(f"{API}/api/worker/health", json=body, timeout=3, headers=HEADERS)
     except Exception:
         pass
+    write_heartbeat(mem)          # after the POST: the probe must not see a beat the API never got
     return mem
 
 
@@ -236,6 +258,7 @@ class Engine:
         self.engines: dict[str, ZoneEngine] = {}
         self.seen: dict[str, int] = {}
         self.plan_sig: dict[str, tuple] = {}
+        self.zone_sig: dict[str, tuple] = {}
         self.live_written: dict[str, float] = {}
         self.clips = ClipBuffer(seconds=CLIP_SECONDS, fps=CLIP_FPS)
         os.makedirs(CLIP_DIR, exist_ok=True)
@@ -277,7 +300,14 @@ class Engine:
             zones = [Zone(z["id"], z["camera_id"], z["name"],
                           [tuple(p) for p in z["polygon"]],
                           z["min_frames"], z["dwell_s"], z["cooldown_s"]) for z in item["zones"]]
-            self.engines[cam["id"]] = ZoneEngine(zones)
+            # Rebuild the state machine only when the plan actually changed. Assigning a fresh `ZoneEngine`
+            # on every poll threw away the cooldown and occupancy state every CAMERA_POLL_S seconds, so the
+            # duplicate suppression stopped working 5 s after it started.
+            zone_sig = tuple((z.zone_id, z.name, tuple(z.polygon), z.min_frames_inside,
+                              z.dwell_seconds, z.cooldown_seconds) for z in zones)
+            if self.zone_sig.get(cam["id"]) != zone_sig:
+                self.engines[cam["id"]] = ZoneEngine(zones)
+                self.zone_sig[cam["id"]] = zone_sig
         for cid in list(self.channels):
             if cid not in want:
                 self.channels[cid].stop = True
@@ -285,6 +315,7 @@ class Engine:
                 self.readers.pop(cid, None)
                 self.trackers.pop(cid, None)
                 self.engines.pop(cid, None)
+                self.zone_sig.pop(cid, None)
                 print(f"[plan] - camera {cid}", flush=True)
                 post_activity(self.client, "info", "CAMERA_REMOVED",
                               "channel removed, registry no longer lists it", cid)

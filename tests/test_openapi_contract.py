@@ -19,7 +19,7 @@ DOC = ROOT / "docs" / "openapi.json"
 
 
 @pytest.fixture(scope="module")
-def api_module(tmp_path_factory):
+def api_module(tmp_path_factory, fresh_modules):
     """Import the app once, pointed at a throwaway database so nothing touches ./out."""
     tmp = tmp_path_factory.mktemp("openapi")
     for key, value in {
@@ -33,9 +33,7 @@ def api_module(tmp_path_factory):
 
         os.environ[key] = value
     sys.path.insert(0, str(ROOT / "app"))
-    for mod in list(sys.modules):
-        if mod == "orb" or mod.startswith("orb."):
-            del sys.modules[mod]
+    fresh_modules()
     return importlib.import_module("b2.api")
 
 

@@ -18,15 +18,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
-def mods(tmp_path_factory):
+def mods(tmp_path_factory, fresh_modules):
     tmp = tmp_path_factory.mktemp("notify")
     os.environ.update({
         "DB_PATH": str(tmp / "notify.db"), "OUT_DIR": str(tmp),
         "WEB_DIR": str(ROOT / "app" / "web"), "API_TOKEN": "", "SLO_WATCH_S": "3600",
     })
     sys.path.insert(0, str(ROOT / "app"))
-    for mod in [m for m in sys.modules if m == "orb" or m.startswith("orb.")]:
-        del sys.modules[mod]
+    fresh_modules()
     api = importlib.import_module("b2.api")
     notify = importlib.import_module("b2.notify")
     return api, notify

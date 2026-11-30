@@ -20,7 +20,7 @@ JPEG = base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 64).decode()
 
 
 @pytest.fixture(scope="module")
-def client(tmp_path_factory):
+def client(tmp_path_factory, fresh_modules):
     tmp = tmp_path_factory.mktemp("ingest")
     os.environ.update({
         "DB_PATH": str(tmp / "ingest.db"),
@@ -31,8 +31,7 @@ def client(tmp_path_factory):
         "MAX_SNAPSHOT_BYTES": "256",
     })
     sys.path.insert(0, str(ROOT / "app"))
-    for mod in [m for m in sys.modules if m == "orb" or m.startswith("orb.")]:
-        del sys.modules[mod]
+    fresh_modules()                     # `b2.api` caches DB_PATH/OUT_DIR at import: re-import for this tmp dir
     mod = importlib.import_module("b2.api")
     with TestClient(mod.app) as c:
         yield c

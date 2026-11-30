@@ -7,7 +7,9 @@ debug trail, and snapshots are the disk hazard.
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -24,6 +26,15 @@ SNAPSHOT_DAYS = float(os.getenv("SNAPSHOT_RETENTION_DAYS", "30"))
 # so they get their own, shorter horizon: the snapshot alone is enough to judge most events later.
 CLIP_DAYS = float(os.getenv("CLIP_RETENTION_DAYS", "14"))
 BACKUP_KEEP = int(os.getenv("BACKUP_KEEP", "7"))
+
+# Disk pressure is measured on the filesystem that holds /out, because that is the one a full disk stops.
+# The two thresholds are the same shape as the memory ones (warn at 85 %, crit at 95 %) so an operator learns
+# one scale, not two. A breach is written once per hour per level: a full disk must not fill the activity log.
+DISK_WARN_PCT = float(os.getenv("DISK_WARN_PCT", "85"))
+DISK_CRIT_PCT = float(os.getenv("DISK_CRIT_PCT", "95"))
+DISK_RENOTIFY_S = float(os.getenv("DISK_RENOTIFY_S", "3600"))
+_LAST_DISK_ALERT: dict[str, float] = {}
+_LAST_DISK_LEVEL = "ok"
 
 
 def prune(db_path: str = DB) -> dict:
@@ -68,6 +79,68 @@ def prune(db_path: str = DB) -> dict:
                 pass
     removed["clips"] = clips
     return removed
+
+
+def disk_state(path: str | Path | None = None) -> dict:
+    """Used percentage of the filesystem under `/out` — the volume, not the directory.
+
+    A volume has no size of its own, so the honest answer is the filesystem it lives on: that is the number
+    that goes to 100 % and stops retention from deleting anything.
+    """
+    target = Path(path or OUT)
+    probe = target if target.exists() else Path(".")
+    usage = shutil.disk_usage(probe)
+    pct = round(100.0 * usage.used / usage.total, 1) if usage.total else 0.0
+    level = "crit" if pct >= DISK_CRIT_PCT else "warn" if pct >= DISK_WARN_PCT else "ok"
+    return {"path": str(target), "used_pct": pct, "free_mb": round(usage.free / 1024**2, 1),
+            "total_mb": round(usage.total / 1024**2, 1), "level": level}
+
+
+def _log_activity(db_path: str, level: str, code: str, message: str,
+                  context: dict | None = None) -> None:
+    """One row in the same `activity` table the API reads, without importing the API (one writer stays true)."""
+    con = sqlite3.connect(db_path, timeout=10)
+    try:
+        con.execute("INSERT INTO activity (ts, level, component, code, message, context) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (time.time(), level, "maintenance", code, message,
+                     json.dumps(context, ensure_ascii=False) if context else None))
+        con.commit()
+    finally:
+        con.close()
+
+
+def check_disk(db_path: str = DB, now: float | None = None, state: dict | None = None) -> dict | None:
+    """Turn the disk measurement into `ALERT_DISK_WARN` / `ALERT_DISK_CRIT` rows (or a recovery row).
+
+    Returns the alert dict when one was written, so the caller's log line says what fired. The API surfaces
+    these rows through `/api/alerts`, which is why a single box without Prometheus still alerts.
+    """
+    global _LAST_DISK_LEVEL
+    st = state or disk_state()
+    now = time.time() if now is None else now
+
+    if st["level"] == "ok":
+        if _LAST_DISK_LEVEL != "ok":
+            _log_activity(db_path, "info", "DISK_RECOVERED",
+                          f"disk usage back to {st['used_pct']}% (below {DISK_WARN_PCT}%)", st)
+            _LAST_DISK_LEVEL = "ok"
+            _LAST_DISK_ALERT.clear()
+        return None
+
+    code = "ALERT_DISK_CRIT" if st["level"] == "crit" else "ALERT_DISK_WARN"
+    # a change of level is news even inside the quiet window: warn -> crit must not wait an hour
+    if st["level"] == _LAST_DISK_LEVEL and now - _LAST_DISK_ALERT.get(code, 0.0) < DISK_RENOTIFY_S:
+        return None
+    _LAST_DISK_ALERT[code] = now
+    _LAST_DISK_LEVEL = st["level"]
+    threshold = DISK_CRIT_PCT if st["level"] == "crit" else DISK_WARN_PCT
+    message = (f"/out is {st['used_pct']}% used ({st['free_mb']} MB free) — "
+               f"over the {st['level']} threshold {threshold}%")
+    context = {**st, "warn_pct": DISK_WARN_PCT, "crit_pct": DISK_CRIT_PCT}
+    _log_activity(db_path, "error" if st["level"] == "crit" else "warn", code, message, context)
+    return {"code": code, "severity": "critical" if st["level"] == "crit" else "warning",
+            "camera_id": None, "message": message, "context": context}
 
 
 def _referenced_snapshots(db_path: str) -> set[str]:
@@ -137,7 +210,8 @@ def main() -> None:
     while True:
         removed = prune()
         b = None if args.no_backup else backup()
-        print(f"[maintenance] pruned={removed} backup={b} state={report()}", flush=True)
+        disk = check_disk()
+        print(f"[maintenance] pruned={removed} backup={b} disk={disk or 'ok'} state={report()}", flush=True)
         if not args.loop:
             return
         time.sleep(args.interval * 3600)

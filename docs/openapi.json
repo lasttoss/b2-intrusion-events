@@ -579,10 +579,10 @@
   },
   "info": {
     "contact": {
-      "email": "3w.rain@gmail.com",
-      "name": "Tran Trung Dung"
+      "name": "Tran Trung Dung",
+      "url": "https://github.com/lasttoss/b2-intrusion-events"
     },
-    "description": "Detect a person or a vehicle entering a region of interest on an RTSP stream, store the event with its evidence, and show it on a web UI.\n\n**How the pieces talk**\n1. `ffmpeg` loops a file into an RTSP path served by mediamtx (demo only \u2014 a real camera is registered directly).\n2. The worker reads the registry from this API, decodes, runs YOLOv8n, tracks, evaluates zones, verifies, and **POSTs** events and its own state back. The worker never writes the database.\n3. The browser reads the registry, the ledger of events and a live JPEG stream, and receives pushes over `/ws/events`.\n\n**Conventions**: timestamps are Unix seconds (float, UTC). Polygons are `[[x, y], \u2026]` in [0,1] of the analysed frame. `decision` is `accepted(score=\u2026)`; `evidence.reasons` lists every gate that ran. Mutating calls need `X-API-Key` when `API_TOKEN` is set.\n\nAsync (push) contract: `/asyncapi.yaml`.",
+    "description": "Detect a person or a vehicle entering a region of interest on an RTSP stream, store the event with its evidence, and show it on a web UI.\n\n**How the pieces talk**\n1. `ffmpeg` loops a file into an RTSP path served by mediamtx (demo only \u2014 a real camera is registered directly).\n2. The worker reads the registry from this API, decodes, runs YOLOv8n, tracks, evaluates zones, verifies, and **POSTs** events and its own state back. The worker never writes the database.\n3. The browser reads the registry, the ledger of events and a live JPEG stream, and receives pushes over `/ws/events`.\n\n**Conventions**: timestamps are Unix seconds (float, UTC). Polygons are `[[x, y], \u2026]` in [0,1] of the analysed frame. `decision` is the zone stage the worker recorded (`enter` | `dwell` | `exit`); the verify score lives in `evidence.score`, and `evidence.reasons` lists every gate that ran. Mutating calls need `X-API-Key` when `API_TOKEN` is set.\n\nAsync (push) contract: `/asyncapi.yaml`.",
     "license": {
       "name": "MIT"
     },
@@ -802,7 +802,7 @@
     },
     "/api/cameras": {
       "get": {
-        "description": "Every registered camera with its RoI count, connection state, read FPS and last error. This doubles as the worker's plan, so a change here is picked up within CAMERA_POLL_S.",
+        "description": "Every registered camera with its connection state, read FPS and last error.\n\n`rtsp_url` comes back without the userinfo: a camera URL carries a credential and this read is open by\ndesign. The worker's plan, which does need the real URL to open the stream, is `/api/plan`.",
         "operationId": "list_cameras_api_cameras_get",
         "responses": {
           "200": {
@@ -900,7 +900,7 @@
         ]
       },
       "get": {
-        "description": "One camera by id.",
+        "description": "One camera by id, with a redacted `rtsp_url` for the same reason as the list.",
         "operationId": "get_camera_api_cameras__cid__get",
         "parameters": [
           {
@@ -1149,7 +1149,7 @@
     },
     "/api/debug/bundle": {
       "get": {
-        "description": "Everything an on-call engineer needs to hand over a problem without SSH.\n\nDeliberately contains no secrets: RTSP URLs are reduced to host:port, because camera\ncredentials live in URLs and a support bundle gets pasted into tickets.",
+        "description": "Everything an on-call engineer needs to hand over a problem without SSH.\n\nDeliberately contains no secrets: RTSP URLs go through `redact_rtsp`, because camera credentials live in\nURLs and a support bundle gets pasted into tickets.",
         "operationId": "debug_bundle_api_debug_bundle_get",
         "parameters": [
           {
@@ -1597,6 +1597,29 @@
         ]
       }
     },
+    "/api/plan": {
+      "get": {
+        "description": "The worker's plan: the same rows with the real RTSP URLs it has to open, polled every CAMERA_POLL_S.\n\nThe only read route that carries camera credentials, so the only one gated when API_TOKEN is set: with a\ntoken in force, an unauthenticated caller gets the redacted view from `/api/cameras` and no more.",
+        "operationId": "worker_plan_api_plan_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "API_TOKEN is set and X-API-Key is missing or wrong"
+          }
+        },
+        "summary": "Worker Plan",
+        "tags": [
+          "cameras"
+        ]
+      }
+    },
     "/api/system": {
       "get": {
         "description": "Host-level load as the container sees it. Honest note: inside a container these are\nthe host counters, which is what an on-prem single-server deployment wants to watch.",
@@ -1838,7 +1861,7 @@
   ],
   "tags": [
     {
-      "description": "Camera registry and per-channel state. The worker polls this list every 5 s; nothing is configured by editing files.",
+      "description": "Camera registry and per-channel state. The worker polls `/api/plan` every CAMERA_POLL_S; nothing is configured by editing files.",
       "name": "cameras"
     },
     {

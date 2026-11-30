@@ -94,10 +94,13 @@ class ZoneEngine:
                           "occupancy": self._occupancy.get(key, 0)})
 
     def _exit(self, tr: Track, now: float, frame_no: int) -> ZoneEvent | None:
-        zone = next(z for z in self.zones if z.zone_id == tr.inside_zone)
+        # The zone can be deleted while a track is still inside it (the console removes a RoI, the worker
+        # picks the new plan up). The track must still be reset, and there is no zone row left to name.
+        # `next()` without a default raised StopIteration here, which killed the poll loop for every camera.
+        zone = next((z for z in self.zones if z.zone_id == tr.inside_zone), None)
         emitted = tr.enter_emitted
         tr.inside_zone, tr.inside_frames, tr.dwell_sent, tr.enter_emitted = None, 0, False, False
-        if not emitted:
+        if zone is None or not emitted:
             return None
         return ZoneEvent("exit", zone.zone_id, zone.camera_id, tr, now, frame_no,
                          {"frames_inside": 0, "hits": tr.hits})
