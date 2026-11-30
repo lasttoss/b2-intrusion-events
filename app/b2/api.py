@@ -353,7 +353,19 @@ async def require_token(request, call_next):
 
 
 # --------------------------------------------------------------------- schemas
-class CameraIn(BaseModel):
+class _Strict(BaseModel):
+    """Base for every request body.
+
+    Pydantic's lax mode coerces `true` into 1 and `"5"` into 5, so the service answered 200 to bodies its own
+    OpenAPI document calls invalid: a contract that lies about what it accepts. Schemathesis found this twice
+    (the worker heartbeat in `282b474`, `target_fps: true` on camera create in CI later the same night); this
+    makes it one rule instead of one fix per field. Responses are unaffected — they are built by hand.
+    """
+
+    model_config = ConfigDict(strict=True)
+
+
+class CameraIn(_Strict):
     name: str
     rtsp_url: str
     resolution: str | None = None
@@ -361,7 +373,7 @@ class CameraIn(BaseModel):
     every_n: int = Field(3, ge=1, le=30)
 
 
-class CameraPatch(BaseModel):
+class CameraPatch(_Strict):
     name: str | None = None
     rtsp_url: str | None = None
     resolution: str | None = None
@@ -370,7 +382,7 @@ class CameraPatch(BaseModel):
     enabled: int | None = None
 
 
-class ZoneIn(BaseModel):
+class ZoneIn(_Strict):
     """A region of interest. Coordinates are normalized (0..1), which is why one zone definition works on a
     720p preview and a 4 MP main stream from the same camera.
 
@@ -409,7 +421,7 @@ class ZoneIn(BaseModel):
         return self
 
 
-class EventIn(BaseModel):
+class EventIn(_Strict):
     # Bounds are not decoration: an unbounded integer overflows SQLite's INTEGER and used to surface as a
     # 500 from the insert (found by the contract fuzzer, pinned by tests/test_event_ingest.py).
     ts: float = Field(gt=0, allow_inf_nan=False)
@@ -435,7 +447,7 @@ class EventIn(BaseModel):
     clip: str | None = None
 
 
-class NotifyResultIn(BaseModel):
+class NotifyResultIn(_Strict):
     """One delivery attempt. `state` is set by the notifier only for the terminal case."""
     id: str = Field(min_length=8, max_length=64)
     ok: bool
@@ -444,7 +456,7 @@ class NotifyResultIn(BaseModel):
     state: str | None = Field(None, pattern="^(sent|dead|pending)$")
 
 
-class ActivityIn(BaseModel):
+class ActivityIn(_Strict):
     level: str = Field("info", pattern="^(debug|info|warn|error)$")
     component: str = "worker"
     code: str
@@ -453,11 +465,7 @@ class ActivityIn(BaseModel):
     context: dict | None = None
 
 
-class WorkerHealthIn(BaseModel):
-    # Strict: pydantic's lax mode coerces "4" and true into 4 and 1, so the endpoint answered 200 to bodies its
-    # own schema calls invalid -- a contract that lies about what it accepts. The worker sends numbers.
-    model_config = ConfigDict(strict=True)
-
+class WorkerHealthIn(_Strict):
     boot_id: str
     pid: StrictInt | None = None
     ts: float = 0.0
@@ -465,7 +473,7 @@ class WorkerHealthIn(BaseModel):
     mem: dict = Field(default_factory=dict)
 
 
-class StatusIn(BaseModel):
+class StatusIn(_Strict):
     state: str
     fps: float | None = None
     infer_ms: float | None = None
