@@ -129,10 +129,25 @@ The pattern from §5 repeated again: **the templates passed every check that did
 caught it was `helm install --wait` failing, `kubectl logs` naming a module, and a `create job --from=cronjob` that
 returned `unrecognized arguments`.
 
-**7 · What the model was good at (all day)**
+**7 · The same bug twice, and why the second fix was a rule (00:40)**
 
-Boilerplate with a real structure: the FastAPI surface, the activity/alerts ledger, the retention pass, the 164-test suite,
+CI had been failing on and off all night, and one red run at 00:20 was a contract violation I had already "fixed":
+`POST /api/cameras` answered 200 to `target_fps: true`, exactly the shape of the heartbeat bug fixed an hour
+earlier. The model's instinct — mine too — was to fix the field. Fixing the field fixes one field: pydantic's lax
+mode coerces `true` into 1 and `"5"` into 5 for *every* numeric input, so the next endpoint would have had the
+same hole and the next fuzzer run would have found it.
+
+So the fix became a rule instead: one `_Strict` base with `ConfigDict(strict=True)`, parent of every request
+model. Three consecutive local Schemathesis runs and the CI contract job on `dev` and `main` are the check.
+
+The same review pass found that the report **understated** twice — it listed Helm as "not built" and claimed CI
+"has never run on GitHub" when the repository had 72 runs, 60 green and 12 red. Both were corrected, which is the
+uncomfortable lesson: a document is as likely to be wrong in the modest direction, and it costs the same.
+
+**8 · What the model was good at (all day)**
+
+Boilerplate with a real structure: the FastAPI surface, the activity/alerts ledger, the retention pass, the 176-test suite,
 the runbook and incident-response documents, and prose that stayed consistent with the logs it was given. The
 division of labour that held up: **the model writes, the shell decides.** Every number in the report comes from a
-committed log, and every one of the six bugs above was found by running something, not by asking the model to
+committed log, and every one of the bugs above was found by running something, not by asking the model to
 check its own work.
