@@ -8,13 +8,13 @@ an owner and a recovery criterion. "It felt slow" is not an incident.
 | code | severity | fires when | measured detection time here | first playbook |
 |---|---|---|---|---|
 | `ALERT_CHANNEL_DOWN` | critical | no frame for 30 s on an enabled camera | ≤31 s after the source stops | P1 |
-| `ALERT_CHANNEL_FLAPPING` | warning | ≥3 failed opens in 10 min for one camera | 5 s after the 4th failure (drill: 11:37:51 → 11:37:56) | P2 |
+| `ALERT_CHANNEL_FLAPPING` | warning | the 4th failed open in 10 min for one camera | 5 s after the 4th failure (drill: 11:37:51 → 11:37:56) | P2 |
 | `ALERT_INFER_SLOW` | warning | inference p50 > 150 ms for two consecutive checks | ≤10 s | P3 |
 | `ALERT_WORKER_SILENT` | critical | no worker heartbeat for 15 s | ≤15 s | P4 |
 | `ALERT_OOM_KILL` | critical | the worker restarted and its boot id changed after memory pressure | immediately at restart (drill: `oom=true exit=137` at 11:42:57) | P5 |
-| `ALERT_MEMORY_WARN` / `ALERT_MEMORY_CRIT` | warning / critical | container memory > 85 % / 95 % of the limit | ≤5 s | P5 |
+| `ALERT_MEMORY_PRESSURE` | warning at ≥85 %, critical at ≥95 % | container memory as a share of its cgroup limit | ≤5 s | P5 |
 | `ALERT_NO_EVENTS` | warning | channels connected, zero events for 10 min | 10 min | P6 |
-| `ALERT_DISK_WARN` | warning | free space under threshold | ≤60 s | P7 |
+| `ALERT_DISK_WARN` / `ALERT_DISK_CRIT` | warning at ≥85 % used, critical at ≥95 % | used space on the volume holding `/out` | ≤6 h (maintenance loop) | P7 |
 | `NOTIFY_DEAD` | warning | an outbound alert failed after its retries | per retry ladder (5 s → 15 min) | P8 |
 
 Two of those times are from drills on this box (logs in `docs/logs/drill-*.log`), the rest are the polling

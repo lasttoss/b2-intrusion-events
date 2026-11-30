@@ -137,7 +137,7 @@ multi-writer).
 | the worker container dies | all analysis, no data loss | `ALERT_WORKER_SILENT` inside 15 s, `healthz` shows worker stale | container restart; cameras resume from the plan the api serves |
 | the api dies | no writes, no console | browser WebSocket closes, container restarts, SQLite is WAL-safe | restart; events buffered nowhere on purpose (the worker's POST fails and is logged) |
 | the disk fills | everything | `ALERT_DISK_*`, retention stops deleting | retention runs every 6 h; backups rotate; the runbook has the manual step |
-| the worker exceeds its memory limit | that container | `OOMKilled` exit 137, `ALERT_WORKER_OOM` with the cgroup probe | restart; the drill in `docs/ops-runbook.md` reproduces it on demand |
+| the worker exceeds its memory limit | that container | `OOMKilled` exit 137, `ALERT_OOM_KILL` with the cgroup probe | restart; the drill in `docs/ops-runbook.md` reproduces it on demand |
 | the database is corrupted | history | api fails on start, backup is intact | restore the last `.backup` (see runbook) |
 
 The point of the table: every row has an *observable* signal, not a hope.

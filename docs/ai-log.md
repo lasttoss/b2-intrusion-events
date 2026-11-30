@@ -1,6 +1,6 @@
 # AI usage log
 
-Tooling: **pi** (CLI coding agent, v0.9.x) with model **DeepSeek V4.1 Flash** (`deepseek-v4.1-flash`), routed by
+Tooling: **pi** (CLI coding agent, v0.82.1 as reported by `pi --version` on 2026-11-30) with model **DeepSeek V4.1 Flash** (`deepseek-v4.1-flash`), routed by
 the `model-router` extension between two providers of the same weights (`commandcode`, `ollama-cloud`). Tools the
 agent used: `bash`, `read`, `grep`, `edit`, `playwright` (screenshots), `docker`, `gh`, `ai-memory` (project
 knowledge base). Every claim below was checked against a command's output, not accepted from the model.

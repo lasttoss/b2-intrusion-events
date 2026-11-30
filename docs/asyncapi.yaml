@@ -1,0 +1,372 @@
+# AsyncAPI 3.0 contract for everything this service PUSHES.
+#
+# The JSON API is described by docs/openapi.json; this file covers the two directions a scraper of the REST
+# document cannot see: the browser WebSocket feed and the outbound notification webhook. Both are generated
+# from the same code that serves them (`app/b2/api.py :: ws_events` / `Hub.broadcast`, `app/b2/notify.py`),
+# and `tests/test_asyncapi.py` fails if a `$ref` here stops resolving.
+asyncapi: 3.0.0
+id: urn:b2-intrusion-events:push
+defaultContentType: application/json
+
+info:
+  title: "B2 intrusion events — push contract"
+  version: 0.1.0
+  description: |
+    Two push surfaces, no third one:
+
+    * **WebSocket `/ws/events`** — the console's live feed. The server sends one `hello` frame on connect and
+      then rebroadcasts whatever the API records: `event`, `status`, `activity`, `alert`, `worker`. The
+      client sends nothing meaningful; the API only reads from the socket to notice a disconnect.
+    * **Outbound notification** — the `notifier` service polls the outbox (`GET /api/notify/pending`) and
+      POSTs one message per due row to the URL selected by `NOTIFY_TRANSPORT` (`webhook` or
+      `kakao_work_webhook`). `log` writes to stdout and sends no HTTP at all, so it has no channel here.
+
+    Timestamps are Unix seconds (float, UTC). Field names are exactly the ones the code emits; an event row
+    additionally carries `snapshot` and `clip` (relative paths, `null` when the worker could not write them).
+  contact:
+    name: Tran Trung Dung
+    url: https://github.com/lasttoss/b2-intrusion-events
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+  tags:
+    - name: websocket
+    - name: notification
+
+servers:
+  compose:
+    host: localhost:8090
+    protocol: ws
+    description: |
+      `docker compose up` default (`API_PORT` publishes 8090). Inside the compose network the same socket is
+      `ws://api:8080/ws/events`.
+  notifyWebhook:
+    host: "{webhookHost}"
+    protocol: https
+    description: |
+      Whatever URL `NOTIFY_WEBHOOK_URL` (or `KAKAOWORK_WEBHOOK_URL`) names. Set by the operator, never by the
+      code; the path is part of that URL, so it is a server variable here rather than a fixed address.
+    variables:
+      webhookHost:
+        default: hooks.example.com
+        description: "Host from the operator's webhook URL (Kakao Work incoming webhook, or any JSON endpoint)."
+
+channels:
+  eventStream:
+    address: /ws/events
+    title: "Console live feed"
+    description: |
+      One socket per console. The server pushes every message below; the only client-to-server traffic is the
+      keepalive the browser writes to keep the socket open. There is no subscription protocol: a connected
+      client receives the events of every camera.
+    messages:
+      hello:
+        $ref: "#/components/messages/Hello"
+      event:
+        $ref: "#/components/messages/Event"
+      status:
+        $ref: "#/components/messages/ChannelStatus"
+      activity:
+        $ref: "#/components/messages/Activity"
+      alert:
+        $ref: "#/components/messages/Alert"
+      worker:
+        $ref: "#/components/messages/Worker"
+
+  notifyWebhook:
+    address: "{webhookPath}"
+    title: "Notification webhook (generic JSON)"
+    description: |
+      `NOTIFY_TRANSPORT=webhook`: one JSON POST per attempt, the stable body below. A 2xx is delivered; a
+      response carrying `KOE322`, `invalid_token`, `401` or `403` is fatal and is not retried; anything else
+      retries on the ladder 5 s, 15 s, 1 min, 5 min, 15 min (`b2.notify.RETRY_STEPS`).
+    messages:
+      webhookMessage:
+        $ref: "#/components/messages/WebhookMessage"
+
+  kakaoWorkWebhook:
+    address: "{webhookPath}"
+    title: "Kakao Work incoming webhook"
+    description: |
+      `NOTIFY_TRANSPORT=kakao_work_webhook`: same retry ladder, Kakao Work body shape (`text` + `blocks`).
+      Kakao Work can answer 200 with an error body, so the body is inspected too.
+    messages:
+      kakaoWorkMessage:
+        $ref: "#/components/messages/KakaoWorkMessage"
+
+operations:
+  receiveEventStream:
+    action: receive
+    title: "The console (or any client) reads the live feed"
+    channel:
+      $ref: "#/channels/eventStream"
+    messages:
+      - $ref: "#/channels/eventStream/messages/hello"
+      - $ref: "#/channels/eventStream/messages/event"
+      - $ref: "#/channels/eventStream/messages/status"
+      - $ref: "#/channels/eventStream/messages/activity"
+      - $ref: "#/channels/eventStream/messages/alert"
+      - $ref: "#/channels/eventStream/messages/worker"
+
+  sendWebhookNotification:
+    action: send
+    title: "The notifier pushes one due outbox row"
+    channel:
+      $ref: "#/channels/notifyWebhook"
+    messages:
+      - $ref: "#/channels/notifyWebhook/messages/webhookMessage"
+
+  sendKakaoWorkNotification:
+    action: send
+    title: "The notifier pushes one due outbox row to Kakao Work"
+    channel:
+      $ref: "#/channels/kakaoWorkWebhook"
+    messages:
+      - $ref: "#/channels/kakaoWorkWebhook/messages/kakaoWorkMessage"
+    reply:
+      channel:
+        $ref: "#/channels/notifyWebhook"
+
+components:
+  messages:
+    Hello:
+      name: hello
+      title: "Connection greeting"
+      summary: "Sent once, immediately after the socket is accepted."
+      payload:
+        $ref: "#/components/schemas/Hello"
+
+    Event:
+      name: event
+      title: "One stored intrusion event"
+      summary: "Broadcast after `POST /api/events` has written the row and the snapshot."
+      payload:
+        $ref: "#/components/schemas/Event"
+
+    ChannelStatus:
+      name: status
+      title: "Channel state change"
+      summary: "Broadcast after the worker POSTs `/api/cameras/{cid}/status`."
+      payload:
+        $ref: "#/components/schemas/ChannelStatus"
+
+    Activity:
+      name: activity
+      title: "Warning or error in the activity log"
+      summary: "Only `warn` and `error` rows are broadcast; `info`/`debug` stay in the log."
+      payload:
+        $ref: "#/components/schemas/Activity"
+
+    Alert:
+      name: alert
+      title: "SLO breach"
+      summary: "Emitted by the in-app watcher and by OOM detection; `code` is a stable `ALERT_*` string."
+      payload:
+        $ref: "#/components/schemas/Alert"
+
+    Worker:
+      name: worker
+      title: "Worker lifecycle"
+      summary: "Currently only `event: restarted`, with the OOM hint the API derived."
+      payload:
+        $ref: "#/components/schemas/Worker"
+
+    WebhookMessage:
+      name: notification
+      title: "Generic webhook body"
+      summary: "One coalesced notification; retries reuse the same `meta` payload."
+      payload:
+        $ref: "#/components/schemas/WebhookMessage"
+
+    KakaoWorkMessage:
+      name: kakaoWorkNotification
+      title: "Kakao Work incoming webhook body"
+      payload:
+        $ref: "#/components/schemas/KakaoWorkMessage"
+
+  schemas:
+    Hello:
+      type: object
+      required: [type, ts]
+      properties:
+        type:
+          const: hello
+        ts:
+          type: number
+          description: "Unix seconds (UTC) at which the socket was accepted."
+
+    Event:
+      type: object
+      required: [type, id, ts, camera_id, event_type, object_class, confidence, frame_no, track_id, decision, evidence]
+      properties:
+        type:
+          const: event
+        id:
+          type: string
+          description: "uuid4 hex; the id the media routes take."
+        ts:
+          type: number
+        type_of_event:
+          type: string
+          description: "The stored `type` column — always `intrusion`. Named `type_of_event` here because `type` is the envelope discriminator above."
+          const: intrusion
+        camera_id:
+          type: string
+        zone_id:
+          type: [string, "null"]
+        event_type:
+          type: string
+          description: "State-machine stage — `enter`, `dwell` or `exit`."
+        object_class:
+          type: string
+          description: "COCO class the detector matched (`person`, `car`, …)."
+        confidence:
+          type: number
+        frame_no:
+          type: integer
+        track_id:
+          type: integer
+        decision:
+          type: string
+          description: "The verifier's decision string (`enter`, `dwell`, `exit`, or a rejected form)."
+        evidence:
+          type: object
+          additionalProperties: true
+          description: "`reasons[]` lists every gate that ran; this is what makes an event explainable."
+        snapshot:
+          type: [string, "null"]
+          description: "Relative path such as `snap/<id>.jpg`, or null."
+        clip:
+          type: [string, "null"]
+          description: "Relative path such as `clips/<name>.mp4`, or null."
+
+    ChannelStatus:
+      type: object
+      required: [type, camera_id, state]
+      properties:
+        type:
+          const: status
+        camera_id:
+          type: string
+        state:
+          type: string
+          description: "Reader state — `connected`, `reconnecting`, `lost`, …"
+        fps:
+          type: [number, "null"]
+        infer_ms:
+          type: [number, "null"]
+        last_frame_ts:
+          type: [number, "null"]
+        restarts:
+          type: [integer, "null"]
+        uptime_start:
+          type: [number, "null"]
+        last_error:
+          type: [string, "null"]
+
+    Activity:
+      type: object
+      required: [type, id, ts, level, component, code, message]
+      properties:
+        type:
+          const: activity
+        id:
+          type: integer
+        ts:
+          type: number
+        level:
+          type: string
+          enum: [warn, error]
+        component:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+        camera_id:
+          type: [string, "null"]
+        context:
+          type: [object, "null"]
+          additionalProperties: true
+
+    Alert:
+      type: object
+      required: [type, code, severity, message]
+      properties:
+        type:
+          const: alert
+        code:
+          type: string
+          enum:
+            - ALERT_CHANNEL_DOWN
+            - ALERT_CHANNEL_FLAPPING
+            - ALERT_INFER_SLOW
+            - ALERT_WORKER_SILENT
+            - ALERT_MEMORY_PRESSURE
+            - ALERT_OOM_KILL
+            - ALERT_NO_EVENTS
+            - ALERT_DISK_WARN
+            - ALERT_DISK_CRIT
+        severity:
+          type: string
+          enum: [info, warning, critical]
+        camera_id:
+          type: [string, "null"]
+        message:
+          type: string
+        context:
+          type: object
+          additionalProperties: true
+
+    Worker:
+      type: object
+      required: [type, event]
+      properties:
+        type:
+          const: worker
+        event:
+          type: string
+          const: restarted
+        probable_oom:
+          type: boolean
+        gap_s:
+          type: number
+
+    WebhookMessage:
+      type: object
+      required: [title, text, meta]
+      properties:
+        title:
+          type: string
+          description: "`Intrusion detected`, or `<n> intrusion events` when coalesced."
+        text:
+          type: string
+          description: "class · event_type · confidence · zone · camera."
+        link:
+          type: [string, "null"]
+          description: "Absolute console URL (`PUBLIC_BASE_URL`), or null when unset."
+        meta:
+          type: object
+          additionalProperties: true
+          description: "The outbox payload — camera_id, zone_id, object_class, coalesced count, latest_event_id."
+
+    KakaoWorkMessage:
+      type: object
+      required: [text, blocks]
+      properties:
+        text:
+          type: string
+        blocks:
+          type: array
+          items:
+            type: object
+            required: [type, text]
+            properties:
+              type:
+                type: string
+                const: text
+              text:
+                type: string
+        meta:
+          type: object
+          additionalProperties: true

@@ -1,0 +1,19 @@
+# Prometheus for a single-host install. Not started by default: `docker compose --profile monitor up -d`.
+#
+# The API is scraped inside the compose network (`api:8080`), never through the published host port, so the
+# monitoring stack keeps working when the console port is moved with API_PORT. The file is mounted read-only
+# by the `prometheus` service in compose.yaml; `alerts.yml` sits next to it for the same reason.
+global:
+  scrape_interval: 15s          # the interval the alert `for:` windows are written against
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: b2-api
+    metrics_path: /api/metrics  # Prometheus text format, produced by app/b2/api.py :: metrics
+    static_configs:
+      - targets: ["api:8080"]
+        labels:
+          instance: b2-api
