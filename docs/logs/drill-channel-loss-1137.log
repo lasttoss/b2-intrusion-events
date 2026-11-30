@@ -1,0 +1,57 @@
+# fault drill: kill one publisher and watch the system notice, retry and recover
+# started 2026-11-30T11:37:50+07:00
+## t0 state
+Road gate 1  connected  fps=29.3  restarts=0
+Aisle 2      connected  fps=13.1  restarts=2
+Factory 3    connected  fps=23.9  restarts=0
+Factory 4    connected  fps=23.9  restarts=0
+## stopping publisher2 (feeds cam2) at 11:37:50
+# watching for 45 s
+11:37:56  11:38:01  11:38:06  11:38:11  11:38:16  11:38:21  11:38:26  11:38:31  11:38:36  ## alerts after 45 s
+{
+    "thresholds": {
+        "channel_frame_age_s": 30.0,
+        "infer_slow_ms": 150.0,
+        "restarts_10m": 3,
+        "no_events_min": 10.0,
+        "renotify_s": 300.0,
+        "worker_silent_s": 15.0,
+        "memory_warn_pct": 85.0,
+        "memory_crit_pct": 95.0
+    },
+    "active": [
+        {
+            "code": "ALERT_CHANNEL_DOWN",
+            "severity": "critical",
+            "camera_id": "663eee368a81",
+            "message": "Aisle 2: channel reconnecting",
+            "context": {
+                "state": "reconnecting",
+                "frame_age_s": 0.3,
+                "restarts": 8
+            }
+        },
+        {
+            "code": "ALERT_CHANNEL_FLAPPING",
+            "severity": "warning",
+            "camera_id": "663eee368a81",
+            "message": "Aisle 2: 7 failed opens in 10 min",
+            "context": {
+                "open_failures_10m": 7,
+## starting publisher2 again at 11:38:36
+11:38:41  11:38:45  11:38:49  11:38:53  11:38:57  11:39:01  11:39:05  11:39:09  11:39:13  11:39:17  ## activity ledger for the window
+11:36:23 warn CHANNEL_LOST Aisle 2 stopped delivering frames, reconnecting
+11:36:24 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 1s
+11:36:27 info CHANNEL_CONNECTED Aisle 2 connected after 2 restart(s)
+11:37:51 warn CHANNEL_LOST Aisle 2 stopped delivering frames, reconnecting
+11:37:52 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 1s
+11:37:53 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 2s
+11:37:55 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 4s
+11:37:56 warn ALERT_CHANNEL_FLAPPING Aisle 2: 4 failed opens in 10 min
+11:37:59 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 8s
+11:38:07 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 15s
+11:38:22 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 15s
+11:38:37 warn CHANNEL_OPEN_FAILED cannot open RTSP for Aisle 2, retry in 15s
+11:38:54 info CHANNEL_CONNECTED Aisle 2 connected after 10 restart(s)
+11:39:16 warn ALERT_INFER_SLOW Factory 4: inference p50 227 ms
+# finished 2026-11-30T11:39:17+07:00

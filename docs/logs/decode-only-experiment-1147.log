@@ -1,0 +1,8 @@
+# decode-only cost: every_n=30 on every channel (inference ~1 fps) 2026-11-30T11:47:02+07:00
+cpu=1427.71% mem=704.3MiB / 1.465GiB
+cpu=1461.12% mem=703.7MiB / 1.465GiB
+cpu=1428.01% mem=704.7MiB / 1.465GiB
+Road gate 1  every_n=30 read_fps=29.8
+Aisle 2      every_n=30 read_fps=13.2
+Factory 3    every_n=30 read_fps=23.8
+Factory 4    every_n=30 read_fps=23.8

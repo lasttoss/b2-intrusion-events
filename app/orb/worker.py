@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import os
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -299,6 +300,12 @@ class Engine:
             skipped = ch.seq - self.seen.get(cid, ch.seq) - 1
             self.seen[cid] = ch.seq
             frame_no = ch.frame_no
+        # every_n is the one knob that trades latency for CPU, so it has to be applied here and not
+        # merely stored: without this test the worker ran the detector on every frame of every channel
+        # (~90 inferences/s at four 24-30 fps sources) and pinned 15 of 16 logical cores. Measured
+        # before/after is in docs/logs/every_n-*.log.
+        if ch.every_n > 1 and frame_no % ch.every_n:
+            return None
         if skipped > 30:                      # > ~1 s of frames dropped for this camera
             post_activity(self.client, "warn", "FRAME_DROP",
                           f"{skipped} frames skipped on {ch.name} (inference behind)",
@@ -414,11 +421,33 @@ class Engine:
 
 
 def publish() -> None:
-    """Demo source: loop a local file into an RTSP path, exactly what the task asks for."""
+    """Demo source: loop a local file into an RTSP path, exactly what the task asks for.
+
+    Two details that were both learned from a camera that kept dropping:
+    - `-an` drops the audio track. The supplied clips carry AAC, and copying AAC into RTP makes ffmpeg
+      fail with "Error muxing a packet / Broken pipe" on some sources, which looks exactly like a bad
+      camera and sends you hunting in the wrong place. Analytics does not use audio.
+    - the path may be an odd width (one supplied clip is 1270x720). H264 in RTP wants macroblock-aligned
+      frames, so such a source is padded to the next multiple of 32 and re-encoded rather than copied.
+    """
     src = os.environ["SRC"]
     url = os.environ["RTSP_URL"]
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-re", "-stream_loop", "-1",
-           "-i", src, "-c", "copy", "-f", "rtsp", "-rtsp_transport", "tcp", url]
+    base = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-re", "-stream_loop", "-1", "-i", src, "-an"]
+    copy_cmd = base + ["-c", "copy", "-f", "rtsp", "-rtsp_transport", "tcp", url]
+    pad_cmd = base + ["-vf", "pad=ceil(iw/32)*32:ceil(ih/32)*32", "-c:v", "libx264",
+                      "-preset", "veryfast", "-tune", "zerolatency", "-g", "30",
+                      "-f", "rtsp", "-rtsp_transport", "tcp", url]
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=width,height", "-of", "csv=p=0", src],
+                           capture_output=True, text=True)
+    width = 0
+    try:
+        width = int(probe.stdout.strip().split(",")[0])
+    except (ValueError, IndexError):
+        pass
+    cmd = copy_cmd if width % 32 == 0 else pad_cmd
+    if cmd is pad_cmd:
+        print(f"[publish] source width {width} is not a multiple of 32: padding and re-encoding", flush=True)
     print("[publish] " + " ".join(cmd), flush=True)
     os.execvp(cmd[0], cmd)
 

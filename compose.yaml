@@ -106,6 +106,11 @@ services:
       CLIP_WIDTH: "${CLIP_WIDTH:-512}"
       JPEG_QUALITY: "${JPEG_QUALITY:-80}"
       MEMORY_PRESSURE_MB: "${MEMORY_PRESSURE_MB:-0}"
+      # FFmpeg decoder threads per stream. Left alone, each capture opens a frame-threading pool sized
+      # from the core count, so four 720p/1080p streams were using ~15 of 16 logical cores in decoding
+      # alone. Pinned low, decoding costs a fraction of that and the frame rate is unaffected at these
+      # resolutions (measured; see docs/logs/decode-threads-*.log).
+      OPENCV_FFMPEG_CAPTURE_OPTIONS: "rtsp_transport;tcp|threads;${DECODE_THREADS:-2}"
     # a hard limit is what makes an OOM kill possible at all, and therefore what makes the alert meaningful
     mem_limit: ${WORKER_MEM_LIMIT:-1500m}
     memswap_limit: ${WORKER_MEM_LIMIT:-1500m}

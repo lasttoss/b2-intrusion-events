@@ -8,14 +8,16 @@ PATH_NAME=${2:?rtsp path name required, e.g. gate2}
 DIR=$(dirname "$HOST_PATH")
 FILE=$(basename "$HOST_PATH")
 NAME="b2-src-${PATH_NAME}"
-NET=b2-zone-events_default
+# derive the network and the image from the running stack instead of hardcoding this author's names
+NET=${NET:-$(docker network ls --format '{{.Name}}' | grep -E '_default$' | grep -iE 'b2-intrusion|b2-intrusion-events' | head -1)}
+IMAGE=${IMAGE:-$(docker compose config --images 2>/dev/null | head -1)}
 API=${API:-http://localhost:8090}
 
 [ -f "$HOST_PATH" ] || { echo "no such file: $HOST_PATH"; exit 1; }
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" --restart unless-stopped --network "$NET" \
   -v "$DIR:/data:ro" -e SRC="/data/$FILE" -e RTSP_URL="rtsp://rtsp:8554/$PATH_NAME" \
-  b2-zone-events:dev python3 -m b2.worker publish >/dev/null
+  "$IMAGE" python3 -m b2.worker publish >/dev/null
 
 sleep 3
 echo "published: rtsp://rtsp:8554/$PATH_NAME  (from $HOST_PATH, container $NAME)"

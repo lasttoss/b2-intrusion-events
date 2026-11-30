@@ -1,0 +1,17 @@
+# pipeline measurement, 4 channels, 2026-11-30T11:44:16+07:00
+## worker container CPU/mem over 5 samples
+b2-intrusion-events-worker-1 cpu=1479.26% mem=645.1MiB / 1.465GiB
+b2-intrusion-events-worker-1 cpu=1406.13% mem=646.1MiB / 1.465GiB
+b2-intrusion-events-worker-1 cpu=1455.14% mem=647.8MiB / 1.465GiB
+b2-intrusion-events-worker-1 cpu=1392.09% mem=647.8MiB / 1.465GiB
+b2-intrusion-events-worker-1 cpu=1466.36% mem=648.1MiB / 1.465GiB
+## per-channel state
+Road gate 1  status=connected read_fps=29.7  infer_ms=51.1   every_n=3 target_fps=5
+Aisle 2      status=connected read_fps=12.8  infer_ms=37.1   every_n=3 target_fps=5
+Factory 3    status=connected read_fps=24.0  infer_ms=42.4   every_n=3 target_fps=5
+Factory 4    status=connected read_fps=24.0  infer_ms=51.6   every_n=3 target_fps=5
+## events in the last 60 s
+total 104 {'enter': 62, 'exit': 31, 'dwell': 11} {'person': 47, 'car': 41, 'bus': 5, 'truck': 7, 'motorcycle': 4}
+cameras 4
+## host
+loadavg 23.81 22.81 21.63  mem 8/22 GB used

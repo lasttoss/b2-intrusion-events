@@ -1,0 +1,10 @@
+# every_n tuning experiment 2026-11-30T11:45:08+07:00
+## every_n=6 on a 24-30 fps source targets ~5 analysed fps per channel
+b2-intrusion-events-worker-1 cpu=1436.14% mem=738.4MiB / 1.465GiB
+b2-intrusion-events-worker-1 cpu=1479.90% mem=738.7MiB / 1.465GiB
+b2-intrusion-events-worker-1 cpu=1430.48% mem=738.7MiB / 1.465GiB
+Road gate 1  every_n=6 infer_ms=47.2
+Aisle 2      every_n=6 infer_ms=31.3
+Factory 3    every_n=6 infer_ms=57.4
+Factory 4    every_n=6 infer_ms=28.2
+events in last 30 s: 56

@@ -1,0 +1,20 @@
+# OOM drill: force the worker past its container memory limit and watch the evidence chain
+# started 2026-11-30T11:42:42+07:00
+## worker limit
+Memory=1572864000 MemorySwap=1572864000 Restarts=0
+## restarting the worker with MEMORY_PRESSURE_MB=4000 (limit stays 1500m)
+11:42:57  restarting oom=true exit=137 restarts=3
+OOM KILL OBSERVED
+## activity for the OOM window
+11:42:54 warn MEMORY_DRILL_STARTED allocating 4000 MB on purpose
+11:42:55 info WORKER_BOOT worker started, boot_id=1796013775-1
+11:42:55 error WORKER_RESTARTED worker restarted (boot 1796013774-1 -> 1796013775-1) after memory pressure — probable OOM 
+11:42:55 warn MEMORY_DRILL_STARTED allocating 4000 MB on purpose
+11:42:55 error ALERT_OOM_KILL worker restarted after memory pressure 0s ago (boot 1796013774-1)
+11:42:56 info WORKER_BOOT worker started, boot_id=1796013776-1
+11:42:56 error WORKER_RESTARTED worker restarted (boot 1796013775-1 -> 1796013776-1) after memory pressure — probable OOM 
+11:42:56 warn MEMORY_DRILL_STARTED allocating 4000 MB on purpose
+## alerts
+  warning ALERT_CHANNEL_FLAPPING Aisle 2: 18 failed opens in 10 min
+  critical ALERT_OOM_KILL worker restarted after memory pressure 0s ago (boot 1796013774-1)
+# finished 2026-11-30T11:42:58+07:00

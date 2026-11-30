@@ -1,0 +1,12 @@
+# clip encoding cost experiment 2026-11-30T11:45:26+07:00
+## baseline: clips on (CLIP_SECONDS=4, 512 wide, 5 fps) — 3 samples
+cpu=1404.59% mem=734.3MiB / 1.465GiB
+cpu=1383.64% mem=736.9MiB / 1.465GiB
+cpu=1486.11% mem=736.8MiB / 1.465GiB
+## restart worker with CLIP_SECONDS=0 (no clip encoding)
+cpu=1413.60% mem=583.4MiB / 1.465GiB
+cpu=1472.94% mem=584.1MiB / 1.465GiB
+cpu=1410.50% mem=577.7MiB / 1.465GiB
+events in last 30 s with clips off: 65
+## clips on disk before/after
+1081
