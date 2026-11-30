@@ -1,0 +1,16 @@
+# Path C re-validated after the package rename 2026-11-30T12:36:36+07:00
+## pods
+  b2-api-68cc7df69b-cbzwg 1/1 Running
+  b2-api-68cc7df69b-cgn6z 1/1 Running
+  b2-notifier-7cc57b4f6b-2nnn6 1/1 Running
+  b2-publisher-1-7b6474b98f-vszv6 1/1 Running
+  b2-publisher-2-65b9f56ffc-nbgq5 1/1 Running
+  b2-rtsp-6ff5d44fdf-vm4ks 1/1 Running
+  b2-worker-647cb4588d-r8zc5 1/1 Running
+## nodePort -> host:8095
+  healthz=200
+## channels + recent events inside the cluster
+   K8s lane connected 29.7 fps
+   K8s aisle connected 14.0 fps
+   enter car 0.82 snap/4770bf760bb7464eae7c840bdc458c91.jpg
+   enter person 0.56 snap/bfb5a16f18da428486bb024f7feee3bd.jpg
