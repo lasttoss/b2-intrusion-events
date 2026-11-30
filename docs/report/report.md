@@ -156,5 +156,7 @@ What I would change first, in the order the measurements demand it:
 3. **One alert engine, not two.** The 12 Prometheus rules and `evaluate_slo()` encode the same knowledge twice;
    the API side exists so alerts survive on a box with no monitoring stack, but a rule added in one place has to
    be added in the other, and `tests/test_monitoring.py` only proves the *names* agree.
-4. **Let CI be the gate.** `scripts/verify.sh` is eight steps and every one of them passes locally; the workflow
-   exists but has never run on GitHub, so "clean clone is green" still rests on one machine.
+4. **Kill the worker for real, once.** The OOM alert was proven by driving the heartbeat state machine with two
+   boot ids (`docs/logs/notify-oom-20261130.log`), not by letting the kernel kill the process under a tight
+   `mem_limit`. The alert, the message and the numbers are real; the trigger is simulated, and the runbook drill
+   that would close it has not been run.

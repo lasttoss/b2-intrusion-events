@@ -1,5 +1,7 @@
 # B2 — intrusion event detection
 
+[![ci](https://github.com/lasttoss/b2-intrusion-events/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lasttoss/b2-intrusion-events/actions/workflows/ci.yml)
+
 RTSP in, YOLOv8n detection, a region-of-interest state machine, and an event with its evidence out — plus a
 console that lets a person check the system without reading a log or opening a shell.
 
@@ -254,7 +256,10 @@ make test          # pytest only
 make openapi       # regenerate docs/openapi.json from the code
 ```
 
-168 unit tests, and the contract job in `.github/workflows/ci.yml` runs the same gates on every push.
+176 unit tests. `.github/workflows/ci.yml` runs the same gates on GitHub for every push to `dev`/`main`, in two
+jobs (`lint-and-test`, `contract`); it has 60 green runs and 12 red ones on 2026-11-30, and each red run was a
+defect fixed rather than a flake retried — a preflight test that only failed on a clean checkout, a stale
+`docs/openapi.json`, and a heartbeat endpoint whose schema did not match what it accepted.
 
 ## When something looks wrong
 
@@ -277,7 +282,7 @@ bench/          throughput harness, the numbers in docs/measurements.md come fro
 deploy/         systemd units + install.sh · k8s manifests + kind config
 docs/           architecture · containers · ops-runbook · incident-response · measurements · logs/ · plans/
 scripts/        verify.sh · seed.sh · fetch_data.sh · openapi.sh · publish-file.sh · add-camera.sh
-tests/          168 tests: geometry, tracker, zones, verify, worker, maintenance, api (auth/health/media),
+tests/          176 tests: geometry, tracker, zones, verify, worker, maintenance, api (auth/health/media),
                 notifier transport, asyncapi contract, env parity
 ```
 
