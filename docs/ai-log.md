@@ -67,7 +67,9 @@ answering 200, events through the PVC (`docs/logs/path-c-kubernetes-*.log`).
 
 **6 · Helm chart: lint was green, the cluster was not (23:00)**
 
-> *Prompt:* "chỗ k8s ý tôi muốn helm chart" — turn `deploy/k8s/` into a chart.
+> *Prompt (translated):* "the k8s part — I want a Helm chart" — turn `deploy/k8s/` into a chart. The owner wrote
+> in Vietnamese; every artefact in this repository is English, so prompts are translated and the paraphrase kept
+> faithful rather than polished.
 
 The chart itself was the easy part: 14 templates, `helm lint` clean, `helm template` rendering ten objects and
 fourteen with every option on. Then the install crash-looped, twice, and both failures were invisible to lint
