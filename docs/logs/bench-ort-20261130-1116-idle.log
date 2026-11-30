@@ -1,0 +1,21 @@
+device:
+  cpu: AMD Ryzen 7 8845HS w/ Radeon 780M Graphics
+  cores_logical: 16
+  ram_gb: 22.8
+  gpu: 64:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix3 (rev c5)
+  kernel: 7.0.0-44-generic
+  python: 3.12.3
+  onnxruntime: 1.32.0
+  opencv: 5.1.0
+  numpy: 2.3.4
+  kernel_loadavg: 23.43, 26.49, 26.27
+source: data/Road_2.mp4  1280x720  frames=150  threads=16
+
+| imgsz | p50 ms | p95 ms | FPS p50 | FPS p95 | runs |
+|------:|-------:|-------:|--------:|--------:|-----:|
+| 640 | 53.5 | 96.5 | 18.7 | 10.4 | 150 |
+| 512 | 29.1 | 65.7 | 34.3 | 15.2 | 150 |
+| 416 | 16.8 | 36.0 | 59.7 | 27.8 | 150 |
+| 320 | 9.8 | 25.4 | 101.8 | 39.3 | 150 |
+
+json: docs/logs/bench-ort.json

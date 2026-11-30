@@ -1,0 +1,24 @@
+# bench run 2026-11-30T11:17:23+07:00
+# vmstat idle before: id=83% us=14%
+# loadavg: 18.02 24.95 25.77 2/27924 1912371
+device:
+  cpu: AMD Ryzen 7 8845HS w/ Radeon 780M Graphics
+  cores_logical: 16
+  ram_gb: 22.8
+  gpu: 64:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix3 (rev c5)
+  kernel: 7.0.0-44-generic
+  python: 3.12.3
+  onnxruntime: 1.32.0
+  opencv: 5.1.0
+  numpy: 2.3.4
+  kernel_loadavg: 16.74, 24.56, 25.64
+source: data/Road_2.mp4  1280x720  frames=200  threads=16
+
+| imgsz | p50 ms | p95 ms | FPS p50 | FPS p95 | runs |
+|------:|-------:|-------:|--------:|--------:|-----:|
+| 640 | 37.6 | 67.1 | 26.6 | 14.9 | 200 |
+| 512 | 25.7 | 50.8 | 39.0 | 19.7 | 200 |
+| 416 | 23.4 | 48.8 | 42.7 | 20.5 | 200 |
+| 320 | 12.8 | 30.3 | 78.1 | 33.0 | 200 |
+
+json: docs/logs/bench-ort.json

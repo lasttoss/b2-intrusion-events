@@ -1,0 +1,114 @@
+[
+  {
+    "imgsz": 640,
+    "p50_ms": 24.2,
+    "p95_ms": 38.7,
+    "cpu_ms_all_threads_p50": 373.0,
+    "threads_effective": 15.4,
+    "fps_p50": 41.4,
+    "fps_p95": 25.8,
+    "runs": 300,
+    "output_shape": [
+      1,
+      84,
+      8400
+    ],
+    "frames_source": "data/Road_2.mp4",
+    "device": {
+      "cpu": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+      "cores_logical": 16,
+      "ram_gb": 22.8,
+      "gpu": "64:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix3 (rev c5)",
+      "kernel": "7.0.0-44-generic",
+      "python": "3.12.3",
+      "onnxruntime": "1.32.0",
+      "opencv": "5.1.0",
+      "numpy": "2.3.4",
+      "kernel_loadavg": "9.17, 18.75, 23.10"
+    }
+  },
+  {
+    "imgsz": 512,
+    "p50_ms": 18.4,
+    "p95_ms": 30.9,
+    "cpu_ms_all_threads_p50": 279.1,
+    "threads_effective": 15.1,
+    "fps_p50": 54.2,
+    "fps_p95": 32.3,
+    "runs": 300,
+    "output_shape": [
+      1,
+      84,
+      5376
+    ],
+    "frames_source": "data/Road_2.mp4",
+    "device": {
+      "cpu": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+      "cores_logical": 16,
+      "ram_gb": 22.8,
+      "gpu": "64:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix3 (rev c5)",
+      "kernel": "7.0.0-44-generic",
+      "python": "3.12.3",
+      "onnxruntime": "1.32.0",
+      "opencv": "5.1.0",
+      "numpy": "2.3.4",
+      "kernel_loadavg": "9.17, 18.75, 23.10"
+    }
+  },
+  {
+    "imgsz": 416,
+    "p50_ms": 15.1,
+    "p95_ms": 31.3,
+    "cpu_ms_all_threads_p50": 225.3,
+    "threads_effective": 14.9,
+    "fps_p50": 66.3,
+    "fps_p95": 31.9,
+    "runs": 300,
+    "output_shape": [
+      1,
+      84,
+      3549
+    ],
+    "frames_source": "data/Road_2.mp4",
+    "device": {
+      "cpu": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+      "cores_logical": 16,
+      "ram_gb": 22.8,
+      "gpu": "64:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix3 (rev c5)",
+      "kernel": "7.0.0-44-generic",
+      "python": "3.12.3",
+      "onnxruntime": "1.32.0",
+      "opencv": "5.1.0",
+      "numpy": "2.3.4",
+      "kernel_loadavg": "9.17, 18.75, 23.10"
+    }
+  },
+  {
+    "imgsz": 320,
+    "p50_ms": 8.5,
+    "p95_ms": 15.8,
+    "cpu_ms_all_threads_p50": 130.8,
+    "threads_effective": 15.3,
+    "fps_p50": 117.0,
+    "fps_p95": 63.5,
+    "runs": 300,
+    "output_shape": [
+      1,
+      84,
+      2100
+    ],
+    "frames_source": "data/Road_2.mp4",
+    "device": {
+      "cpu": "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics",
+      "cores_logical": 16,
+      "ram_gb": 22.8,
+      "gpu": "64:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix3 (rev c5)",
+      "kernel": "7.0.0-44-generic",
+      "python": "3.12.3",
+      "onnxruntime": "1.32.0",
+      "opencv": "5.1.0",
+      "numpy": "2.3.4",
+      "kernel_loadavg": "9.17, 18.75, 23.10"
+    }
+  }
+]

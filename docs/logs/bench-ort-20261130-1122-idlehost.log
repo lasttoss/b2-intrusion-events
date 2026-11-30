@@ -1,0 +1,24 @@
+# canonical bench on an otherwise empty container host 2026-11-30T11:22:43+07:00
+# running containers: 1 (ai-memory only)
+# loadavg: 9.17 18.75 23.10  vmstat idle: 97%
+device:
+  cpu: AMD Ryzen 7 8845HS w/ Radeon 780M Graphics
+  cores_logical: 16
+  ram_gb: 22.8
+  gpu: 64:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix3 (rev c5)
+  kernel: 7.0.0-44-generic
+  python: 3.12.3
+  onnxruntime: 1.32.0
+  opencv: 5.1.0
+  numpy: 2.3.4
+  kernel_loadavg: 9.17, 18.75, 23.10
+source: data/Road_2.mp4  1280x720  frames=300  threads=16
+
+| imgsz | wall p50 ms | wall p95 ms | cpu ms/frame (all threads) | cores busy | FPS p50 | runs |
+|------:|------------:|------------:|---------------------------:|------------:|--------:|-----:|
+| 640 | 24.2 | 38.7 | 373.0 | 15.4 | 41.4 | 300 |
+| 512 | 18.4 | 30.9 | 279.1 | 15.1 | 54.2 | 300 |
+| 416 | 15.1 | 31.3 | 225.3 | 14.9 | 66.3 | 300 |
+| 320 | 8.5 | 15.8 | 130.8 | 15.3 | 117.0 | 300 |
+
+json: docs/logs/bench-ort.json
