@@ -114,7 +114,18 @@ Schemathesis gate with `required file not found`. The cause was a console script
 venv path that no longer exists — the script was fine, the invocation was not. It now goes through the interpreter
 (`from schemathesis.cli import schemathesis`) instead of the shebang-carrying wrapper.
 
-The pattern from §5 repeated exactly: **the templates passed every check that did not require a cluster.** What
+Asked "if it OOMs, does Kakao get the reason?", the honest answer was **no, and neither did any other alert**.
+Only intrusion events were written to the outbox; `ALERT_OOM_KILL` lived in `/api/alerts`, the console banner and
+Prometheus, so the one page a person actually reads stayed silent. Six lines of wiring later the watcher enqueues
+one row per code inside the existing renotify window, and `notify.render()` grew an alert branch that prints the
+severity, the message and every scalar from the rule's context, plus the playbook step.
+
+The first live run still got it wrong in a way only a running system shows: the notifier container was still the
+old image, so the alert row rendered through the event branch and arrived as
+`Intrusion detected: None · alert · confidence 0.00`. A test now asserts `kind: alert` in the row and the Kakao
+text block containing the cause.
+
+The pattern from §5 repeated again: **the templates passed every check that did not require a cluster.** What
 caught it was `helm install --wait` failing, `kubectl logs` naming a module, and a `create job --from=cronjob` that
 returned `unrecognized arguments`.
 

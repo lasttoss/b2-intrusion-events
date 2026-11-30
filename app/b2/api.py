@@ -152,6 +152,26 @@ def evaluate_slo() -> list[dict]:
     return alerts
 
 
+def _notify_alert(alert: dict) -> None:
+    """Put an alert in the outbox so it reaches a phone, not just `/api/alerts`.
+
+    Deduped per code (not per camera): one OOM kill is one message however many times the rule re-fires, and the
+    row is only written on the renotify window the activity log already uses. Failure to enqueue must never
+    break the watcher — the alert still exists in the API and in Prometheus.
+    """
+    try:
+        from b2.notify import MAX_PER_DAY as _cap
+        store.enqueue_notification({"id": None, "camera_id": alert.get("camera_id"), "zone_id": None,
+                                    "event_type": "alert", "object_class": None, "confidence": None,
+                                    "ts": time.time()},
+                                   f"alert:{alert['code']}", SLO["renotify_s"], _cap,
+                                   extra={"kind": "alert", "code": alert["code"],
+                                          "severity": alert["severity"], "message": alert["message"],
+                                          "context": alert.get("context") or {}})
+    except Exception as exc:
+        print(f"[notify] alert enqueue failed: {exc}", flush=True)
+
+
 async def slo_watcher() -> None:
     """Re-evaluate every 10 s. Alerts are written to the activity log (deduped) and pushed to the UI."""
     while True:
@@ -168,6 +188,7 @@ async def slo_watcher() -> None:
                     "warn" if alert["severity"] == "warning" else "info")
                 store.add_activity(level, "slo", alert["code"], alert["message"],
                                    alert["camera_id"], alert["context"])
+                _notify_alert(alert)
                 await hub.broadcast({"type": "alert", **alert})
         except Exception as exc:                     # a broken rule must not kill the API
             print(f"[slo] watcher error: {exc}", flush=True)

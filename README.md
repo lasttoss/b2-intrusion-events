@@ -164,6 +164,23 @@ An event carries `ts, camera_id, event_type, object_class, zone_id, confidence, 
 explainable: it records which gate the detection passed (anchor inside the polygon, class allowed, frames over
 the threshold, verification confidence).
 
+## What reaches a phone
+
+Events and **alerts** both leave the box. An event message says what was seen; an alert message says what broke,
+how bad, with which numbers and which playbook step — because "the worker died" is the alert people learn to
+ignore:
+
+```
+ALERT_OOM_KILL: CRITICAL · worker restarted after memory pressure 47s ago (boot boot-E)
+gap_s=2.0 · peak_mem_pct=97.6 · previous_boot=boot-E · restarts_total=13
+P5 → worker was killed at its memory limit; check CLIP_SECONDS/IMGSZ before restarting -> http://…/#alerts
+```
+
+That is the notifier's own output from this host (`docs/logs/notify-oom-20261130.log`), with
+`NOTIFY_TRANSPORT=log`; `webhook` and `kakao_work_webhook` send the same text in a Kakao Work text block. Alerts
+are deduped per code inside `NOTIFY_RENOTIFY_S` (300 s), so one OOM kill is one message and a flapping camera is
+a count, not forty pings. `NOTIFY_MAX_PER_DAY` still applies.
+
 ## Monitoring (optional, off by default)
 
 `/api/metrics` is always on; Prometheus and Grafana are not, because a demo box should not carry 700 MB of

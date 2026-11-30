@@ -180,7 +180,8 @@ class Store:
 
     # ---- notifications: the event is the truth, a delivery is one attempt at telling someone
     def enqueue_notification(self, ev: dict, dedupe_key: str, coalesce_s: float,
-                             max_per_day: int, now: float | None = None) -> dict | None:
+                             max_per_day: int, now: float | None = None,
+                             extra: dict | None = None) -> dict | None:
         """Add a delivery unless one for the same key is already waiting, or the daily cap is reached.
 
         Coalescing is what keeps a busy lane from sending forty messages: within the window the first
@@ -210,6 +211,10 @@ class Store:
                        "camera_id": ev.get("camera_id"), "zone_id": ev.get("zone_id"),
                        "event_type": ev.get("event_type"), "object_class": ev.get("object_class"),
                        "confidence": ev.get("confidence"), "ts": ev.get("ts")}
+            # An alert is not an event: it carries a code, a severity, a message and the numbers behind them.
+            # `extra` is what puts that into the outbox row so the notifier can render a cause, not a headline.
+            if extra:
+                payload.update(extra)
             con.execute(
                 "INSERT INTO notifications (id,dedupe_key,event_id,payload,next_try_ts,created_at) "
                 "VALUES (?,?,?,?,?,?)",

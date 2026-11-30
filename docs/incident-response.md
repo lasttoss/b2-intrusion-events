@@ -3,6 +3,10 @@
 The rule this document follows: an incident is something the system can **name**, with a measured threshold,
 an owner and a recovery criterion. "It felt slow" is not an incident.
 
+Every alert is also a notification: the outbox message carries the severity, the numbers the rule computed and
+the **playbook id** below (`P5 → …`), so the phone copy and this page cannot disagree. Verify with
+`docs/logs/notify-oom-20261130.log`.
+
 ## 1. Detection matrix (thresholds are in `app/b2/api.py :: SLO` and `deploy/monitor/alerts.yml`)
 
 | code | severity | fires when | measured detection time here | first playbook |

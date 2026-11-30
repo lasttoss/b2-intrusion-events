@@ -49,7 +49,49 @@ def dedupe_key(payload: dict) -> str:
     return f"{payload.get('camera_id')}|{payload.get('zone_id')}|{payload.get('object_class')}"
 
 
+# What to do about an alert, in one line. The playbook id is the link to docs/incident-response.md, so the
+# message on a phone names the same step the runbook does.
+PLAYBOOK = {
+    "ALERT_OOM_KILL": ("P5", "worker was killed at its memory limit; check CLIP_SECONDS/IMGSZ before restarting"),
+    "ALERT_MEMORY_PRESSURE": ("P5", "worker memory is climbing; lower CLIP_SECONDS or IMGSZ"),
+    "ALERT_API_MEMORY_PRESSURE": ("P5", "api memory is climbing; check open console streams"),
+    "ALERT_WORKER_SILENT": ("P4", "no heartbeat; read the boot-id chain and the container exit code"),
+    "ALERT_CHANNEL_DOWN": ("P1", "decoder stopped; test the RTSP URL from inside the box"),
+    "ALERT_CHANNEL_FLAPPING": ("P2", "source is flapping; fix the camera or the switch port"),
+    "ALERT_INFER_SLOW": ("P3", "raise every_n for this camera, or drop IMGSZ to 512"),
+    "ALERT_NO_EVENTS": ("P6", "channels are up but nothing detected; check the zone polygon"),
+    "ALERT_DISK_WARN": ("P7", "retention is losing to ingest; shorten clip retention"),
+    "ALERT_DISK_CRIT": ("P7", "writes will fail; free space now"),
+}
+
+
+def _alert_message(payload: dict, base_url: str) -> Message:
+    """An alert notification answers three questions: what broke, how bad, and with what numbers.
+
+    An OOM message that only says "the worker died" is the reason people stop reading alerts, so the context the
+    rule already computed (limit, used %, oom_kills, restarts, boot id) is printed verbatim instead of summarised.
+    """
+    code = payload.get("code") or "ALERT_UNKNOWN"
+    sev = (payload.get("severity") or "warning").upper()
+    ctx = payload.get("context") or {}
+    play, hint = PLAYBOOK.get(code, ("", "see docs/incident-response.md"))
+    n = int(payload.get("coalesced", 1))
+
+    body = [f"{sev} · {payload.get('message') or code}"]
+    interesting = [(k, v) for k, v in sorted(ctx.items())
+                   if v is not None and not isinstance(v, (dict, list))]
+    if interesting:
+        body.append(" · ".join(f"{k}={v}" for k, v in interesting))
+    body.append(f"{play} → {hint}".strip(" →"))
+    if n > 1:
+        body.append(f"(x{n} in the last {int(COALESCE_S)}s)")
+    return Message(title=code, body="\n".join(body),
+                   link=f"{base_url}/#alerts" if base_url else None, meta=payload)
+
+
 def render(payload: dict, base_url: str = "") -> Message:
+    if payload.get("kind") == "alert":
+        return _alert_message(payload, base_url)
     n = int(payload.get("coalesced", 1))
     head = "Intrusion detected" if n == 1 else f"{n} intrusion events"
     body = (f"{payload.get('object_class')} · {payload.get('event_type')} · "

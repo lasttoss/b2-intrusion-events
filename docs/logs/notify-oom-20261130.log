@@ -1,0 +1,27 @@
+### re-run: notifier recreated with the alert renderer
+--- stop the real worker so it cannot overwrite the simulated boot ids
+--- boot A, first heartbeat already at the limit (this sets boot_pct_max)
+{"ok":true,"restarts":6,"probable_oom":false}
+--- boot B: the process came back, so it died in between and the peak was the limit
+{"ok":true,"restarts":7,"probable_oom":true}
+--- /api/alerts
+  ALERT_OOM_KILL critical | worker restarted after memory pressure 7s ago (boot boot-A)
+--- notifier (transport=log), what a phone would receive:
+notifier-1  | [notify] {'checked': 1, 'sent': 1, 'retry': 0, 'dead': 0}
+notifier-1  | [notify] ALERT_WORKER_SILENT: CRITICAL · worker silent for 17s (killed, crashed or stopped)
+notifier-1  | last_boot=boot-B · last_mem_pct=44.0 · last_seen_age_s=16.5
+notifier-1  | P4 → no heartbeat; read the boot-id chain and the container exit code -> http://localhost:8090/#alerts
+notifier-1  | [notify] {'checked': 1, 'sent': 1, 'retry': 0, 'dead': 0}
+notifier-1  | [notify] ALERT_CHANNEL_DOWN: CRITICAL · Road gate 1: no frame for 30s
+notifier-1  | frame_age_s=30.4 · restarts=0 · state=connected
+notifier-1  | P1 → decoder stopped; test the RTSP URL from inside the box
+notifier-1  | (x3 in the last 60s) -> http://localhost:8090/#alerts
+notifier-1  | [notify] {'checked': 1, 'sent': 1, 'retry': 0, 'dead': 0}
+--- outbox row payload
+3 rows
+  alert:ALERT_CHANNEL_DOWN sent {"event_id": null, "latest_event_id": null, "coalesced": 3, "camera_id": "446a3ae4d770", "zone_id": null, "event_type": "alert", "object_class": null, "confidence": null, "ts": 1796056648.4238079, "kind": "alert", "code": "ALERT_CHANNEL_DOWN", "severity": "critical", "message": "Road gate 1: no fram
+  alert:ALERT_WORKER_SILENT sent {"event_id": null, "latest_event_id": null, "coalesced": 1, "camera_id": null, "zone_id": null, "event_type": "alert", "object_class": null, "confidence": null, "ts": 1796056638.394081, "kind": "alert", "code": "ALERT_WORKER_SILENT", "severity": "critical", "message": "worker silent for 17s (killed,
+  alert:ALERT_CHANNEL_DOWN sent {"event_id": null, "latest_event_id": null, "coalesced": 1, "camera_id": "c5820e8a7aa4", "zone_id": null, "event_type": "alert", "object_class": null, "confidence": null, "ts": 1796056608.353414, "kind": "alert", "code": "ALERT_CHANNEL_DOWN", "severity": "critical", "message": "Factory 3: channel co
+--- the notifier's own line for the OOM alert (transport=log; the Kakao body is the same render):
+--- trigger again with the new notifier in place (boot C -> D)
+--- notifier output:

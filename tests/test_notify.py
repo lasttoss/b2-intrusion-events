@@ -7,6 +7,7 @@ a fake transport and a temporary database, no network.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import pathlib
 import sys
@@ -138,3 +139,63 @@ def test_unknown_transport_is_refused_loudly(mods):
     _, notify = mods
     with pytest.raises(ValueError, match="unknown NOTIFY_TRANSPORT"):
         notify.build_transport("carrier_pigeon")
+
+
+# ------------------------------------------------------------------ alerts
+def _alert(**over) -> dict:
+    payload = {
+        "kind": "alert", "code": "ALERT_OOM_KILL", "severity": "critical",
+        "message": "worker restarted after memory pressure 47s ago (boot boot-E)",
+        "context": {"previous_boot": "boot-E", "peak_mem_pct": 97.6, "gap_s": 2.0, "restarts_total": 13},
+        "coalesced": 1,
+    }
+    payload.update(over)
+    return payload
+
+
+def test_an_alert_notification_carries_the_cause_not_just_the_headline(mods):
+    """The reason people stop reading alerts is that they only say what broke. This one has to say how bad, with
+    which numbers, and what to do next — the same numbers the rule computed, in the same words the runbook uses."""
+    _, notify = mods
+    msg = notify.render(_alert(), "http://console:8090")
+
+    assert msg.title == "ALERT_OOM_KILL"
+    assert msg.body.splitlines()[0].startswith("CRITICAL · worker restarted after memory pressure")
+    assert "peak_mem_pct=97.6" in msg.body and "gap_s=2.0" in msg.body
+    assert "previous_boot=boot-E" in msg.body and "restarts_total=13" in msg.body
+    assert "P5" in msg.body and "memory limit" in msg.body
+    assert msg.link == "http://console:8090/#alerts"
+
+
+def test_an_alert_message_says_how_many_were_coalesced_and_names_an_unknown_code(mods):
+    _, notify = mods
+    many = notify.render(_alert(coalesced=4), "http://console:8090")
+    assert "(x4" in many.body
+
+    unknown = notify.render(_alert(code="ALERT_SOMETHING_NEW", severity="warning"), "")
+    assert unknown.title == "ALERT_SOMETHING_NEW"
+    assert "docs/incident-response.md" in unknown.body and unknown.link is None
+
+
+def test_kakao_body_is_one_text_block_with_the_cause_inside_it(mods):
+    """Kakao Work renders `blocks`, so the cause has to be inside the text block, not only in `meta`."""
+    _, notify = mods
+    body = notify.KakaoWorkWebhook("https://example.invalid/hook").body(notify.render(_alert(), "http://c:8090"))
+    assert body["text"].startswith("*ALERT_OOM_KILL*")
+    assert "peak_mem_pct=97.6" in body["blocks"][0]["text"]
+    assert body["meta"]["code"] == "ALERT_OOM_KILL"
+
+
+def test_an_alert_goes_into_the_outbox_once_per_code(mods):
+    """Same code, two calls inside the renotify window: one row. The row has to carry `kind` or the notifier
+    would render it as an intrusion event with every field None — which is exactly what the first live run did."""
+    api, _ = mods
+    api._notify_alert({"code": "ALERT_WORKER_SILENT", "severity": "critical", "camera_id": None,
+                       "message": "worker silent for 17s", "context": {"last_seen_age_s": 16.5}})
+    first = api.store.due_notifications(limit=50)
+    rows = [r for r in first if r["dedupe_key"] == "alert:ALERT_WORKER_SILENT"]
+    assert len(rows) == 1
+    payload = json.loads(rows[0]["payload"])
+    assert payload["kind"] == "alert" and payload["code"] == "ALERT_WORKER_SILENT"
+    assert payload["severity"] == "critical" and payload["context"]["last_seen_age_s"] == 16.5
+    assert payload["event_id"] is None

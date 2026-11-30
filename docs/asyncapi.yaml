@@ -338,17 +338,22 @@ components:
       properties:
         title:
           type: string
-          description: "`Intrusion detected`, or `<n> intrusion events` when coalesced."
+          description: "`Intrusion detected`, `<n> intrusion events` when coalesced, or the alert code
+            (`ALERT_OOM_KILL`, …) for an alert notification."
         text:
           type: string
-          description: "class · event_type · confidence · zone · camera."
+          description: "For an event: class · event_type · confidence · zone · camera. For an alert: severity ·
+            message, then every scalar from the rule's context (`peak_mem_pct=97.6 · gap_s=2.0 · …`), then the
+            playbook step (`P5 → …`) — the cause, not just the headline."
         link:
           type: [string, "null"]
           description: "Absolute console URL (`PUBLIC_BASE_URL`), or null when unset."
         meta:
           type: object
           additionalProperties: true
-          description: "The outbox payload — camera_id, zone_id, object_class, coalesced count, latest_event_id."
+          description: "The outbox payload — camera_id, zone_id, object_class, coalesced count, latest_event_id.
+            An alert row is distinguished by `kind: alert` plus `code`, `severity`, `message` and `context`;
+            its `event_id` is null because an alert is not an event."
 
     KakaoWorkMessage:
       type: object
