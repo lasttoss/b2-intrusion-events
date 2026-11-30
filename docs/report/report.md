@@ -86,7 +86,7 @@ is not re-firing on the same track.
 
 ```json
 {
-  "ts": 1796015124.59, "type": "intrusion",
+  "ts": 1796015124.59, "ts_ms": 1796015124590, "type": "intrusion",
   "camera_id": "663eee368a81", "zone_id": "48aba10275d7",
   "event_type": "enter", "decision": "enter", "object_class": "person",
   "confidence": 0.83, "frame_no": 1821, "track_id": 12,
@@ -97,8 +97,10 @@ is not re-firing on the same track.
 
 `ts, type, camera_id, object_class, zone_id, confidence, frame_no, snapshot` are mandatory; `decision`,
 `track_id`, `clip` and `evidence.reasons[]` are the bonus context that makes an event explainable a day later.
-`ts` is epoch **seconds** (float) rather than milliseconds: every consumer in the system — JSON, SQLite, the
-browser, retention arithmetic — handles one unit, and converting at the edge is where rounding bugs live.
+`ts_ms` is the millisecond integer the contract asks for; `ts` stays epoch **seconds** (float) because every
+consumer inside the system — SQLite, retention arithmetic, the browser — sorts and compares one unit, and the
+integer is derived from it rather than read from the clock twice, so the two can never disagree (`ts_ms` is the
+integer form of that instant, asserted in `tests/test_event_ingest.py`).
 The snapshot is written before the row, so a row never points at a file that is not there; a client cannot pass
 `snapshot` as an input field, so it cannot point an event at a file of its choosing.
 

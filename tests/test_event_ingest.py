@@ -112,3 +112,17 @@ def test_event_carries_the_mandatory_type_field(client):
 
 def test_event_type_cannot_be_something_else(client):
     assert client.post("/api/events", json=_event(type="theft")).status_code == 422
+
+
+def test_the_timestamp_is_also_given_as_the_millisecond_integer(client):
+    """The contract asks for `ts` in milliseconds. The code sorts and filters on float seconds, so the response
+    carries both instead of one unit that every consumer has to guess — and `ts_ms` has to be the integer form
+    of the same instant, not a second reading of the clock."""
+    r = client.post("/api/events", json=_event())
+    assert r.status_code == 201, r.text
+    stored = client.get("/api/events?limit=1").json()[0]
+    assert isinstance(stored["ts_ms"], int) and not isinstance(stored["ts_ms"], bool)
+    assert stored["ts_ms"] == round(stored["ts"] * 1000)
+    # the evidence bundle embeds the same event, so the two readers cannot drift apart
+    one = client.get(f"/api/events/{stored['id']}/evidence").json()["event"]
+    assert one["ts_ms"] == stored["ts_ms"]

@@ -7,6 +7,7 @@ which is the one deliberate exception and the reason that pass is `Nice=10`/idle
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import time
 import uuid
@@ -88,6 +89,20 @@ CREATE TABLE IF NOT EXISTS channel_status (
     updated_at    REAL NOT NULL
 );
 """
+
+
+def _event_out(d: dict) -> dict:
+    """One shape for both the list and the single-event reads.
+
+    `ts` stays the float seconds the whole codebase sorts and filters on; `ts_ms` is the same instant as the
+    integer millisecond timestamp the event contract asks for, so a consumer never has to guess the unit.
+    """
+    d["evidence"] = json.loads(d["evidence"] or "{}")
+    ts = float(d["ts"]) if d.get("ts") is not None else None
+    # A row can hold a fuzzed or legacy timestamp; converting an infinite or absurd one to an integer raises.
+    # None is the honest answer there -- the caller sees "no millisecond form" instead of a 500.
+    d["ts_ms"] = int(round(ts * 1000)) if ts is not None and math.isfinite(ts) and abs(ts) < 1e14 else None
+    return d
 
 
 class Store:
@@ -285,12 +300,7 @@ class Store:
              + " ORDER BY e.ts DESC LIMIT ?")
         args.append(limit)
         with self.conn() as con:
-            rows = []
-            for r in con.execute(q, args):
-                d = dict(r)
-                d["evidence"] = json.loads(d["evidence"])
-                rows.append(d)
-            return rows
+            return [_event_out(dict(r)) for r in con.execute(q, args)]
 
     def get_event(self, event_id: str) -> dict | None:
         with self.conn() as con:
@@ -299,9 +309,7 @@ class Store:
                 " WHERE e.id=?", (event_id,)).fetchone()
         if row is None:
             return None
-        out = dict(row)
-        out["evidence"] = json.loads(out["evidence"] or "{}")
-        return out
+        return _event_out(dict(row))
 
     def event_counts(self) -> dict:
         with self.conn() as con:

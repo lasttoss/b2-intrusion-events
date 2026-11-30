@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, HTTPException, Path as PathParam, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from .db import Store
 from .meminfo import memory_state
@@ -454,10 +454,14 @@ class ActivityIn(BaseModel):
 
 
 class WorkerHealthIn(BaseModel):
+    # Strict: pydantic's lax mode coerces "4" and true into 4 and 1, so the endpoint answered 200 to bodies its
+    # own schema calls invalid -- a contract that lies about what it accepts. The worker sends numbers.
+    model_config = ConfigDict(strict=True)
+
     boot_id: str
-    pid: int | None = None
+    pid: StrictInt | None = None
     ts: float = 0.0
-    cameras: int | None = None
+    cameras: StrictInt | None = None
     mem: dict = Field(default_factory=dict)
 
 
