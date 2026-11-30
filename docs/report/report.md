@@ -136,11 +136,25 @@ the first thing you change.
 - The demo clip `cctv3.mp4` is 1270×720 with an AAC track: H264-in-RTP wants a 32-aligned width, so the publisher
   died every ~30 s until it stripped audio and padded.
 
-## 10. Deliberately not built
+## 10. Limitations, and the order the next change should take
 
 Multi-node state (SQLite is one writer — Postgres is the first change), worker sharding, ingress and
 autoscaling (the Helm chart ships them switched off, because a demo box should not run an ingress controller),
-and a `kakao_memo` transport (the KakaoTalk memo API needs a user token that rotates every two
-months and cannot be obtained without a human; the Kakao **Work** incoming webhook is implemented and exercised
-against a mock receiver). Each is a thing to maintain that answers no question this deployment asks; they are
-listed here so the next person knows they were considered, not missed.
+and a `kakao_memo` transport (the Kakao memo API needs a user token that rotates every two months and cannot be
+obtained without a human; the Kakao **Work** incoming webhook is implemented and exercised against a mock
+receiver). Each is a thing to maintain that answers no question this deployment asks; they are listed so the next
+person knows they were considered, not missed.
+
+What I would change first, in the order the measurements demand it:
+
+1. **Shard the worker by camera, not by replica.** A second replica polls the same `/api/plan` and does the same
+   work twice; one measured worker already holds 12.3 of 16 cores with four channels. `WORKER_SHARD=i/N`
+   filtering on `hash(camera_id) % N` is a change to `fetch_plan`, roughly 3 cores and 100–200 MiB per channel.
+2. **Postgres before the fifth node.** One writer is one serialised commit path, and it is the ceiling at the
+   hundreds of channels the capacity table names; everything else — worker, outbox, retention — already talks to
+   one narrow store interface, so the swap is a store implementation, not a rewrite.
+3. **One alert engine, not two.** The 12 Prometheus rules and `evaluate_slo()` encode the same knowledge twice;
+   the API side exists so alerts survive on a box with no monitoring stack, but a rule added in one place has to
+   be added in the other, and `tests/test_monitoring.py` only proves the *names* agree.
+4. **Let CI be the gate.** `scripts/verify.sh` is eight steps and every one of them passes locally; the workflow
+   exists but has never run on GitHub, so "clean clone is green" still rests on one machine.
