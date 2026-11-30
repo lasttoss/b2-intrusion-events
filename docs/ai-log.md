@@ -67,7 +67,7 @@ answering 200, events through the PVC (`docs/logs/path-c-kubernetes-*.log`).
 
 **6 · What the model was good at (all day)**
 
-Boilerplate with a real structure: the FastAPI surface, the activity/alerts ledger, the retention pass, 58 tests,
+Boilerplate with a real structure: the FastAPI surface, the activity/alerts ledger, the retention pass, the 162-test suite,
 the runbook and incident-response documents, and prose that stayed consistent with the logs it was given. The
 division of labour that held up: **the model writes, the shell decides.** Every number in the report comes from a
 committed log, and every one of the six bugs above was found by running something, not by asking the model to

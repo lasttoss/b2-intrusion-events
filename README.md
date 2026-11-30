@@ -133,7 +133,7 @@ fails if compose, the systemd examples and the code ever disagree. The ones that
 | `DECODE_THREADS` | 2 | FFmpeg threads per stream; raising it bought nothing and cost cores |
 | `API_TOKEN` | empty | empty disables auth (demo on a closed network); set it anywhere reachable |
 | `NOTIFY_TRANSPORT` | `log` | `log`, `webhook` or `kakao_work_webhook` |
-| `EVENT_RETENTION_DAYS` / `SNAPSHOT_…` / `CLIP_…` | 90 / 30 / 14 | retention per artefact, run by `maintenance` |
+| `EVENT_RETENTION_DAYS` / `SNAPSHOT_…` / `CLIP_…` | 90 / 30 / 7 | retention per artefact, run by `maintenance` (`ACTIVITY_RETENTION_DAYS` is 7) |
 
 ## API
 
@@ -202,7 +202,8 @@ bench/          throughput harness, the numbers in docs/measurements.md come fro
 deploy/         systemd units + install.sh · k8s manifests + kind config
 docs/           architecture · containers · ops-runbook · incident-response · measurements · logs/ · plans/
 scripts/        verify.sh · seed.sh · fetch_data.sh · openapi.sh · publish-file.sh · add-camera.sh
-tests/          58 tests: geometry, tracker, zones, verify, api contract, event ingest, env parity, notify
+tests/          162 tests: geometry, tracker, zones, verify, worker, maintenance, api (auth/health/media),
+                notifier transport, asyncapi contract, env parity
 ```
 
 ## Licence and acknowledgements

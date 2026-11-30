@@ -24,7 +24,7 @@ EVENT_DAYS = float(os.getenv("EVENT_RETENTION_DAYS", "90"))
 SNAPSHOT_DAYS = float(os.getenv("SNAPSHOT_RETENTION_DAYS", "30"))
 # Clips are the biggest thing on disk (a 4 s 512-wide mp4 is ~350 KB, and a busy lane writes one per event),
 # so they get their own, shorter horizon: the snapshot alone is enough to judge most events later.
-CLIP_DAYS = float(os.getenv("CLIP_RETENTION_DAYS", "14"))
+CLIP_DAYS = float(os.getenv("CLIP_RETENTION_DAYS", "7"))
 BACKUP_KEEP = int(os.getenv("BACKUP_KEEP", "7"))
 
 # Disk pressure is measured on the filesystem that holds /out, because that is the one a full disk stops.
