@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl \
 WORKDIR /srv
 COPY app/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app/b2 srv/b2
+COPY app/b2 /srv/b2
 COPY app/web /srv/web
 # the model ships in the image so a cluster with no internet and no shared storage can still detect
 COPY models/ /models/

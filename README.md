@@ -184,4 +184,3 @@ tests/          58 tests: geometry, tracker, zones, verify, api contract, event 
 
 MIT (see `LICENSE`). YOLOv8n weights via Ultralytics (AGPL-3.0 for the training code; the exported ONNX is used
 here only for inference), onnxruntime (MIT), FastAPI (MIT), mediamtx (MIT).
-Built as the answer to 

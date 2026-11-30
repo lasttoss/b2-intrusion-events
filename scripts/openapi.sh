@@ -7,7 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PY="${PYTHON:-.venv/bin/python}"
+if [ -n "${PYTHON:-}" ]; then PY="$PYTHON"
+elif [ -x .venv/bin/python ]; then PY=.venv/bin/python
+else PY=python3; fi
 DB_PATH=/tmp/b2-openapi-gen.db OUT_DIR=/tmp/b2-openapi-gen WEB_DIR=app/web SLO_WATCH_S=3600 \
   "$PY" - <<'PYGEN'
 import json

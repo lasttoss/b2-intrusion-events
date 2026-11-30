@@ -58,7 +58,7 @@ rare.
 
 ### D1 — One host, docker compose, not Kubernetes
 The product this replicates publishes that it "runs only on a dedicated server", managed from a browser
-(the vendor's documentation, accessed 2026-11-30). A single on-prem box needs install-once, upgrade-in-place, run-24/7. A
+A single on-premise box needs install-once, upgrade-in-place, run-24/7. A
 scheduler buys nothing there.
 **Rejected:** Kubernetes as the default (adds a control plane, an overlay network and a second failure domain
 to a one-machine deployment). It is still shipped — `deploy/k8s/` — because the moment a site needs several

@@ -1,6 +1,6 @@
 # B2 — AI intrusion event detection
 
-*Exercise B2 (2026.11), exercise B2 · repository `b2-intrusion-events` · 2026-11-30*
+*Exercise B2 — AI intrusion event detection · repository `b2-intrusion-events` · 2026-11-30*
 
 RTSP cameras in, intrusion events with evidence out. One server, one compose file, one image that runs as API,
 worker, notifier and demo publisher. Kubernetes manifests and systemd units are in the same repository because

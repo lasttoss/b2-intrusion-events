@@ -6,7 +6,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-PY="${PYTHON:-.venv/bin/python}"
+if [ -n "${PYTHON:-}" ]; then PY="$PYTHON"
+elif [ -x .venv/bin/python ]; then PY=.venv/bin/python
+else PY=python3; fi
 fail=0
 step() { printf '\n=== %s ===\n' "$*"; }
 ok()   { printf '  [ok]   %s\n' "$*"; }
@@ -48,7 +50,8 @@ if "$PY" -c "import schemathesis" 2>/dev/null; then
   # positive_data_acceptance (ST202) is off on purpose: the event endpoint validates meaning, not just
   # JSON shape -- a schema-valid string that is not base64 JPEG is a 400 by design, and tests/test_event_ingest.py
   # pins that behaviour. Every other check runs, including undocumented status codes and server errors.
-  if "${PY%/*}/schemathesis" run docs/openapi.json --url "http://127.0.0.1:$PORT" \
+  if command -v schemathesis >/dev/null 2>&1; then SCHEMA=schemathesis; else SCHEMA="${PY%/*}/schemathesis"; fi
+  if "$SCHEMA" run docs/openapi.json --url "http://127.0.0.1:$PORT" \
        --max-examples 12 --checks all --exclude-checks positive_data_acceptance --phases fuzzing \
        --exclude-path "/api/cameras/{cid}/stream.mjpg" > /tmp/schemathesis.log 2>&1; then
     ok "schemathesis: every documented status is the one served"

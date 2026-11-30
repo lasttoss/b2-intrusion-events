@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Path as PathParam, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Path as PathParam, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -605,7 +605,7 @@ def list_alerts():
 
 
 @app.get("/api/notify/pending", tags=["notify"])
-def notify_pending(limit: int = 20):
+def notify_pending(limit: int = Query(20, ge=1, le=200)):
     """Internal: outbox rows whose next attempt is due. The notifier is the only caller."""
     items = store.due_notifications(limit)
     return {"items": items, "stats": store.notification_stats()}

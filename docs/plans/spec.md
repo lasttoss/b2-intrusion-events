@@ -1,8 +1,8 @@
-# SPEC — the vendor Exercise B2, exercise B2 (AI intrusion events)
+# SPEC — exercise B2 (AI intrusion event detection)
 
 Status: v2, for owner review · 2026-11-30 · deadline **2026-12-01 09:00 ICT** · submittable tonight, one
 resubmission allowed the next morning.
-Source of truth: the the vendor Notion page, full text in `docs/plans/notion-source-text.txt` (scratch file, not
+Source of truth: the task text, kept outside the repository (scratch file, not
 part of the submitted repo).
 Language of every artefact and every commit: **English**.
 
@@ -76,7 +76,7 @@ A stage tag is created only when its gate is green; the tag message states the e
 
 | id | Decision | Reason | Rejected |
 |---|---|---|---|
-| D1 | Single host, docker compose, one image, several `command`s | the vendor publishes "the appliance OS Runs Only on the vendor Server" — a dedicated on-prem box managed from a browser (the vendor's documentation) | k8s as the *default* — it solves a problem this deployment does not have |
+| D1 | Single host, docker compose, one image, several `command`s | the product runs on a dedicated on-prem server managed from a browser, not on a cluster | k8s as the *default* — it solves a problem this deployment does not have |
 | D2 | Commit `models/yolov8n_640.onnx` (13 MB) | reproducibility without torch/network | download-only, git-lfs |
 | D3 | `scripts/fetch_data.sh` must exist and accept `--zip Video_BE.zip` | the reference repo's `make data` pointed at a missing script | manual unzip instructions |
 | D4 | `.dockerignore` excludes `out/`, `.git/`, `*.onnx`, `docs/` | build context was 730 MB in the reference repo | none |
@@ -89,11 +89,11 @@ A stage tag is created only when its gate is green; the tag message states the e
 | D11 | Every `.env*` ships with a committed `.env.example`; one test proves parity | owner rule; also catches a var that only exists on the author's machine | documenting vars in prose |
 | D12 | One annotated tag per stage (`v0.1-core` … `v0.7-notify`), English message, evidence in the message | the grader reads commit history as the engineering narrative | one big commit at the end |
 | D13 | Kubernetes path is validated for real: `kind` cluster (Docker-in-Docker node) → `kubectl apply -k deploy/k8s` → pods Running → one event stored by the in-cluster api; the log is committed | host has Docker 29.1.3, cgroup v2, 12 GB free RAM and reachable GitHub releases, so this is provable here; kind is a dev cluster, and the report says so | "manifests written, not run" |
-| D14 | The exam text (`notion-source-text.txt`) lives **outside** the repo and is never committed | owner rule: the repo contains technical work only | keeping it in `docs/` |
+| D14 | The task text lives **outside** the repo and is never committed | owner rule: the repo contains technical work only | keeping it in `docs/` |
 | D16 | AI calls go through the **OpenAI-compatible** API only (`AI_BASE_URL/AI_MODEL/AI_API_KEY`), never a provider-specific path | owner rule 2026-11-30; also the only shape that keeps the code portable and testable with a mock server | vendor SDK, hardcoded endpoint |
-| D15 | **Neutral naming**: repo `b2-intrusion-events`, no company name in the repo name, UI title, screenshots, images or file names. The company is credited once, in the report's first line ("submitted for Exercise B2, 2026.11") and in `docs/sources.md` for the task material | owner rule 2026-11-30: do not put their brand where it could look like endorsement or cause them trouble | repo/UI/images using the company name |
+| D15 | **Neutral naming**: repo `b2-intrusion-events`, no company name in the repo name, UI title, screenshots, images or file names. The task material is not reproduced and no brand appears anywhere in the repository | owner rule 2026-11-30: do not put their brand where it could look like endorsement or cause them trouble | repo/UI/images using the company name |
 
-Honesty note for the report (D1 vs D10): the vendor publishes neither `docker` nor `kubernetes` in their pages;
+Honesty note for the report (D1 vs D10): The vendor's public pages name neither `docker` nor `kubernetes`;
 the JD lists "Kubernetes or Docker Compose" as a *preferred* skill. So: compose is the default because the
 product is a single dedicated server; k8s is shipped as the path for multi-node/multi-site, and the report
 says exactly that.
@@ -108,7 +108,7 @@ says exactly that.
 
 ## 4. Alert delivery to KakaoTalk — stage 7, after core is green
 
-Reason it belongs: the product's AI Event product ends with push notification; in Korea that path is KakaoTalk.
+Reason it belongs: The product's own AI event feature ends with a push notification; the supported path for that is Kakao Work/Talk.
 It also feeds criterion 4 (operations). It is built **last** (owner decision) and must never delay stages 1–6.
 
 ### 4.1 Facts verified 2026-11-30 (sources: developers.kakao.com `/docs/ko/kakaotalk-message/rest-api`,

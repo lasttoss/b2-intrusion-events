@@ -2,7 +2,7 @@
 
 Window: **2026-11-30 11:25 → 20:30 ICT** (submit tonight) · **2026-12-01 07:00–08:00** (single allowed
 resubmission) · hard deadline **09:00**.
-Fresh build in `~/projects/dungtt/b2-intrusion-events`; `~/projects/dungtt/b2-zone-events` is reference only — code may
+Fresh build in the project directory; `~/projects/dungtt/b2-zone-events` is reference only — code may
 be ported, numbers may not (everything is re-measured here, every claim carries a log).
 
 ## Branch model (standard shape: main / dev / feature)
