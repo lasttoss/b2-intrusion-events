@@ -1,3 +1,5 @@
+.PHONY: openapi report verify image deploy help venv test lint hooks ai-review ai-review-branch
+
 SHELL := /bin/bash
 VENV  ?= .venv
 PY    ?= $(VENV)/bin/python
