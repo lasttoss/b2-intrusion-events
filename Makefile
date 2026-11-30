@@ -2,6 +2,12 @@ SHELL := /bin/bash
 VENV  ?= .venv
 PY    ?= $(VENV)/bin/python
 
+openapi:  ## regenerate docs/openapi.json from the code
+	@./scripts/openapi.sh
+
+verify:  ## run every gate the way CI does (lint, tests, contract, secrets, compose)
+	@./scripts/verify.sh
+
 help:            ## show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
 

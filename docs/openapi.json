@@ -1,1 +1,1667 @@
-{"openapi":"3.1.0","info":{"title":"B2 intrusion events","description":"Detect a person or a vehicle entering a region of interest on an RTSP stream, store the event with its evidence, and show it on a web UI.\n\n**How the pieces talk**\n1. `ffmpeg` loops a file into an RTSP path served by mediamtx (demo only — a real camera is registered directly).\n2. The worker reads the registry from this API, decodes, runs YOLOv8n, tracks, evaluates zones, verifies, and **POSTs** events and its own state back. The worker never writes the database.\n3. The browser reads the registry, the ledger of events and a live JPEG stream, and receives pushes over `/ws/events`.\n\n**Conventions**: timestamps are Unix seconds (float, UTC). Polygons are `[[x, y], …]` in [0,1] of the analysed frame. `decision` is `accepted(score=…)`; `evidence.reasons` lists every gate that ran. Mutating calls need `X-API-Key` when `API_TOKEN` is set.\n\nAsync (push) contract: `/asyncapi.yaml`.","contact":{"name":"Tran Trung Dung","email":"3w.rain@gmail.com"},"license":{"name":"MIT"},"version":"0.1.0"},"paths":{"/api/cameras":{"get":{"tags":["cameras"],"summary":"List Cameras","operationId":"list_cameras_api_cameras_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}},"post":{"summary":"Create Camera","operationId":"create_camera_api_cameras_post","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CameraIn"}}},"required":true},"responses":{"201":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/cameras/{cid}":{"get":{"tags":["cameras"],"summary":"Get Camera","operationId":"get_camera_api_cameras__cid__get","parameters":[{"name":"cid","in":"path","required":true,"schema":{"type":"string","title":"Cid"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}},"patch":{"tags":["cameras"],"summary":"Patch Camera","operationId":"patch_camera_api_cameras__cid__patch","parameters":[{"name":"cid","in":"path","required":true,"schema":{"type":"string","title":"Cid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CameraPatch"}}}},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}},"delete":{"summary":"Delete Camera","operationId":"delete_camera_api_cameras__cid__delete","parameters":[{"name":"cid","in":"path","required":true,"schema":{"type":"string","title":"Cid"}}],"responses":{"204":{"description":"Successful Response"},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/cameras/{cid}/status":{"post":{"tags":["health"],"summary":"Post Status","operationId":"post_status_api_cameras__cid__status_post","parameters":[{"name":"cid","in":"path","required":true,"schema":{"type":"string","title":"Cid"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/StatusIn"}}}},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/activity":{"post":{"summary":"Post Activity","description":"The worker reports what it did and what went wrong; the API keeps the timeline.","operationId":"post_activity_api_activity_post","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ActivityIn"}}}},"responses":{"201":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}},"get":{"tags":["activity"],"summary":"List Activity","operationId":"list_activity_api_activity_get","parameters":[{"name":"level","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Level"}},{"name":"component","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Component"}},{"name":"camera_id","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Camera Id"}},{"name":"code","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Code"}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","default":200,"title":"Limit"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/activity/summary":{"get":{"tags":["activity"],"summary":"Activity Summary","operationId":"activity_summary_api_activity_summary_get","parameters":[{"name":"window_s","in":"query","required":false,"schema":{"type":"integer","default":900,"title":"Window S"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/debug/bundle":{"get":{"tags":["health"],"summary":"Debug Bundle","description":"Everything an on-call engineer needs to hand over a problem without SSH.\n\nDeliberately contains no secrets: RTSP URLs are reduced to host:port, because camera\ncredentials live in URLs and a support bundle gets pasted into tickets.","operationId":"debug_bundle_api_debug_bundle_get","parameters":[{"name":"activity_limit","in":"query","required":false,"schema":{"type":"integer","default":300,"title":"Activity Limit"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/worker/health":{"get":{"tags":["health"],"summary":"Get Worker Health","operationId":"get_worker_health_api_worker_health_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}},"post":{"tags":["health"],"summary":"Worker Health","description":"Heartbeat from the worker. A change of boot_id, a silence, or a rising oom_kill counter\nis the only reliable evidence that the process died — the process cannot report its own kill.","operationId":"worker_health_api_worker_health_post","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/WorkerHealthIn"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/alerts":{"get":{"tags":["health"],"summary":"List Alerts","description":"Active SLO breaches right now (the same rules the watcher writes to the activity log).","operationId":"list_alerts_api_alerts_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/api/metrics":{"get":{"summary":"Metrics","description":"Tiny Prometheus text endpoint — enough to scrape channel health from day one.","operationId":"metrics_api_metrics_get","responses":{"200":{"description":"Successful Response"}}}},"/api/zones":{"get":{"tags":["zones"],"summary":"List Zones","operationId":"list_zones_api_zones_get","parameters":[{"name":"camera_id","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Camera Id"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}},"post":{"summary":"Create Zone","operationId":"create_zone_api_zones_post","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ZoneIn"}}}},"responses":{"201":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/zones/{zid}":{"delete":{"summary":"Delete Zone","operationId":"delete_zone_api_zones__zid__delete","parameters":[{"name":"zid","in":"path","required":true,"schema":{"type":"string","title":"Zid"}}],"responses":{"204":{"description":"Successful Response"},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/events":{"get":{"tags":["events"],"summary":"List Events","operationId":"list_events_api_events_get","parameters":[{"name":"camera_id","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Camera Id"}},{"name":"event_type","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Event Type"}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","default":100,"title":"Limit"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}},"post":{"summary":"Create Event","operationId":"create_event_api_events_post","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/EventIn"}}}},"responses":{"201":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/events/stats":{"get":{"tags":["events"],"summary":"Event Stats","operationId":"event_stats_api_events_stats_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/api/events/{eid}/snapshot":{"get":{"tags":["media"],"summary":"Event Snapshot","operationId":"event_snapshot_api_events__eid__snapshot_get","parameters":[{"name":"eid","in":"path","required":true,"schema":{"type":"string","title":"Eid"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/events/{eid}/clip":{"get":{"tags":["media"],"summary":"Event Clip","description":"The four-second annotated clip around an event, when the worker could write one.","operationId":"event_clip_api_events__eid__clip_get","parameters":[{"name":"eid","in":"path","required":true,"schema":{"type":"string","title":"Eid"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/events/{eid}/evidence":{"get":{"tags":["events"],"summary":"Event Evidence","description":"Everything needed to judge one event later, in one call.\n\nThe event alone says what the detector decided; the snapshot says what it saw; the activity log\naround it says whether the system was healthy at that moment (a channel that had just reconnected\nexplains a lot of strange tracks). Keeping them together is the difference between an alert and an\nincident report someone can act on.","operationId":"event_evidence_api_events__eid__evidence_get","parameters":[{"name":"eid","in":"path","required":true,"schema":{"type":"string","title":"Eid"}},{"name":"window_s","in":"query","required":false,"schema":{"type":"number","default":15.0,"title":"Window S"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/cameras/{cid}/frame.jpg":{"get":{"tags":["media"],"summary":"Latest Frame","description":"Latest analysed frame. The worker overwrites one file per camera; a rename makes it atomic.","operationId":"latest_frame_api_cameras__cid__frame_jpg_get","parameters":[{"name":"cid","in":"path","required":true,"schema":{"type":"string","title":"Cid"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/cameras/{cid}/stream.mjpg":{"get":{"tags":["media"],"summary":"Mjpeg Stream","operationId":"mjpeg_stream_api_cameras__cid__stream_mjpg_get","parameters":[{"name":"cid","in":"path","required":true,"schema":{"type":"string","title":"Cid"}},{"name":"fps","in":"query","required":false,"schema":{"type":"number","default":5.0,"title":"Fps"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/api/system":{"get":{"tags":["health"],"summary":"System Info","description":"Host-level load as the container sees it. Honest note: inside a container these are\nthe host counters, which is what an on-prem single-server deployment wants to watch.","operationId":"system_info_api_system_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/healthz":{"get":{"tags":["health"],"summary":"Healthz","operationId":"healthz_healthz_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}}},"components":{"schemas":{"ActivityIn":{"properties":{"level":{"type":"string","pattern":"^(debug|info|warn|error)$","title":"Level","default":"info"},"component":{"type":"string","title":"Component","default":"worker"},"code":{"type":"string","title":"Code"},"message":{"type":"string","title":"Message"},"camera_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Camera Id"},"context":{"anyOf":[{"additionalProperties":true,"type":"object"},{"type":"null"}],"title":"Context"}},"type":"object","required":["code","message"],"title":"ActivityIn"},"CameraIn":{"properties":{"name":{"type":"string","title":"Name"},"rtsp_url":{"type":"string","title":"Rtsp Url"},"resolution":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Resolution"},"target_fps":{"type":"integer","maximum":30.0,"minimum":1.0,"title":"Target Fps","default":5},"every_n":{"type":"integer","maximum":30.0,"minimum":1.0,"title":"Every N","default":3}},"type":"object","required":["name","rtsp_url"],"title":"CameraIn"},"CameraPatch":{"properties":{"name":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Name"},"rtsp_url":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Rtsp Url"},"resolution":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Resolution"},"target_fps":{"anyOf":[{"type":"integer","maximum":30.0,"minimum":1.0},{"type":"null"}],"title":"Target Fps"},"every_n":{"anyOf":[{"type":"integer","maximum":30.0,"minimum":1.0},{"type":"null"}],"title":"Every N"},"enabled":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Enabled"}},"type":"object","title":"CameraPatch"},"EventIn":{"properties":{"ts":{"type":"number","title":"Ts"},"camera_id":{"type":"string","title":"Camera Id"},"zone_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Zone Id"},"event_type":{"type":"string","title":"Event Type"},"object_class":{"type":"string","title":"Object Class"},"confidence":{"type":"number","title":"Confidence"},"frame_no":{"type":"integer","title":"Frame No"},"track_id":{"type":"integer","title":"Track Id"},"decision":{"type":"string","title":"Decision"},"evidence":{"additionalProperties":true,"type":"object","title":"Evidence"},"snapshot_b64":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Snapshot B64"},"clip":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Clip"}},"type":"object","required":["ts","camera_id","event_type","object_class","confidence","frame_no","track_id","decision","evidence"],"title":"EventIn"},"HTTPValidationError":{"properties":{"detail":{"items":{"$ref":"#/components/schemas/ValidationError"},"type":"array","title":"Detail"}},"type":"object","title":"HTTPValidationError"},"StatusIn":{"properties":{"state":{"type":"string","title":"State"},"fps":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Fps"},"infer_ms":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Infer Ms"},"last_frame_ts":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Last Frame Ts"},"restarts":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Restarts"},"uptime_start":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Uptime Start"},"last_error":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Last Error"}},"type":"object","required":["state"],"title":"StatusIn"},"ValidationError":{"properties":{"loc":{"items":{"anyOf":[{"type":"string"},{"type":"integer"}]},"type":"array","title":"Location"},"msg":{"type":"string","title":"Message"},"type":{"type":"string","title":"Error Type"}},"type":"object","required":["loc","msg","type"],"title":"ValidationError"},"WorkerHealthIn":{"properties":{"boot_id":{"type":"string","title":"Boot Id"},"pid":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Pid"},"ts":{"type":"number","title":"Ts","default":0.0},"cameras":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Cameras"},"mem":{"additionalProperties":true,"type":"object","title":"Mem"}},"type":"object","required":["boot_id"],"title":"WorkerHealthIn"},"ZoneIn":{"properties":{"camera_id":{"type":"string","title":"Camera Id"},"name":{"type":"string","title":"Name"},"polygon":{"items":{"items":{"type":"number"},"type":"array"},"type":"array","title":"Polygon"},"min_frames":{"type":"integer","title":"Min Frames","default":3},"dwell_s":{"type":"number","title":"Dwell S","default":3.0},"cooldown_s":{"type":"number","title":"Cooldown S","default":8.0}},"type":"object","required":["camera_id","name","polygon"],"title":"ZoneIn"}}},"tags":[{"name":"cameras","description":"Camera registry and per-channel state. The worker polls this list every 5 s; nothing is configured by editing files."},{"name":"zones","description":"Regions of interest per camera, in normalised [0,1] polygon coordinates. A zone belongs to exactly one camera."},{"name":"events","description":"Intrusion events. Each row carries the decision and the reasons of the second-stage verifier, so a reviewer can replay the rule."},{"name":"activity","description":"Operational timeline: what the system did, in order, with a stable code and a JSON context. First place to look at 3 a.m."},{"name":"health","description":"Worker heartbeat, SLO alerts, Prometheus text, support bundle."},{"name":"media","description":"Live frames and event snapshots (JPEG / MJPEG)."}]}
+{
+  "components": {
+    "schemas": {
+      "ActivityIn": {
+        "properties": {
+          "camera_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "component": {
+            "default": "worker",
+            "title": "Component",
+            "type": "string"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "level": {
+            "default": "info",
+            "pattern": "^(debug|info|warn|error)$",
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ActivityIn",
+        "type": "object"
+      },
+      "CameraIn": {
+        "properties": {
+          "every_n": {
+            "default": 3,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Every N",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "rtsp_url": {
+            "title": "Rtsp Url",
+            "type": "string"
+          },
+          "target_fps": {
+            "default": 5,
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Target Fps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "rtsp_url"
+        ],
+        "title": "CameraIn",
+        "type": "object"
+      },
+      "CameraPatch": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "every_n": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every N"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "rtsp_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rtsp Url"
+          },
+          "target_fps": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Fps"
+          }
+        },
+        "title": "CameraPatch",
+        "type": "object"
+      },
+      "EventIn": {
+        "properties": {
+          "camera_id": {
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "clip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clip"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "decision": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Decision",
+            "type": "string"
+          },
+          "event_type": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Event Type",
+            "type": "string"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "title": "Evidence",
+            "type": "object"
+          },
+          "frame_no": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Frame No",
+            "type": "integer"
+          },
+          "object_class": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Object Class",
+            "type": "string"
+          },
+          "snapshot_b64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot B64"
+          },
+          "track_id": {
+            "maximum": 2147483647.0,
+            "minimum": -1.0,
+            "title": "Track Id",
+            "type": "integer"
+          },
+          "ts": {
+            "exclusiveMinimum": 0.0,
+            "title": "Ts",
+            "type": "number"
+          },
+          "zone_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Id"
+          }
+        },
+        "required": [
+          "ts",
+          "camera_id",
+          "event_type",
+          "object_class",
+          "confidence",
+          "frame_no",
+          "track_id",
+          "decision",
+          "evidence"
+        ],
+        "title": "EventIn",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "StatusIn": {
+        "properties": {
+          "fps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fps"
+          },
+          "infer_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infer Ms"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_frame_ts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Frame Ts"
+          },
+          "restarts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restarts"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "uptime_start": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime Start"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StatusIn",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkerHealthIn": {
+        "properties": {
+          "boot_id": {
+            "title": "Boot Id",
+            "type": "string"
+          },
+          "cameras": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cameras"
+          },
+          "mem": {
+            "additionalProperties": true,
+            "title": "Mem",
+            "type": "object"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
+          },
+          "ts": {
+            "default": 0.0,
+            "title": "Ts",
+            "type": "number"
+          }
+        },
+        "required": [
+          "boot_id"
+        ],
+        "title": "WorkerHealthIn",
+        "type": "object"
+      },
+      "ZoneIn": {
+        "properties": {
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "cooldown_s": {
+            "default": 8.0,
+            "title": "Cooldown S",
+            "type": "number"
+          },
+          "dwell_s": {
+            "default": 3.0,
+            "title": "Dwell S",
+            "type": "number"
+          },
+          "min_frames": {
+            "default": 3,
+            "title": "Min Frames",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "polygon": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Polygon",
+            "type": "array"
+          }
+        },
+        "required": [
+          "camera_id",
+          "name",
+          "polygon"
+        ],
+        "title": "ZoneIn",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "contact": {
+      "email": "3w.rain@gmail.com",
+      "name": "Tran Trung Dung"
+    },
+    "description": "Detect a person or a vehicle entering a region of interest on an RTSP stream, store the event with its evidence, and show it on a web UI.\n\n**How the pieces talk**\n1. `ffmpeg` loops a file into an RTSP path served by mediamtx (demo only \u2014 a real camera is registered directly).\n2. The worker reads the registry from this API, decodes, runs YOLOv8n, tracks, evaluates zones, verifies, and **POSTs** events and its own state back. The worker never writes the database.\n3. The browser reads the registry, the ledger of events and a live JPEG stream, and receives pushes over `/ws/events`.\n\n**Conventions**: timestamps are Unix seconds (float, UTC). Polygons are `[[x, y], \u2026]` in [0,1] of the analysed frame. `decision` is `accepted(score=\u2026)`; `evidence.reasons` lists every gate that ran. Mutating calls need `X-API-Key` when `API_TOKEN` is set.\n\nAsync (push) contract: `/asyncapi.yaml`.",
+    "license": {
+      "name": "MIT"
+    },
+    "title": "B2 intrusion events",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/activity": {
+      "get": {
+        "description": "The activity ledger, newest first, filterable by level, component, camera and code.",
+        "operationId": "list_activity_api_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level"
+            }
+          },
+          {
+            "in": "query",
+            "name": "component",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Component"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Activity",
+        "tags": [
+          "activity"
+        ]
+      },
+      "post": {
+        "description": "The worker reports what it did and what went wrong; the API keeps the timeline.",
+        "operationId": "post_activity_api_activity_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the request body is not parseable JSON"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Activity",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/activity/summary": {
+      "get": {
+        "description": "Counts per level and per code in a window: what the console banner reads.",
+        "operationId": "activity_summary_api_activity_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "window_s",
+            "required": false,
+            "schema": {
+              "default": 900,
+              "title": "Window S",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activity Summary",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
+    "/api/alerts": {
+      "get": {
+        "description": "Active SLO breaches right now (the same rules the watcher writes to the activity log).",
+        "operationId": "list_alerts_api_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Alerts",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/cameras": {
+      "get": {
+        "description": "Every registered camera with its RoI count, connection state, read FPS and last error. This doubles as the worker's plan, so a change here is picked up within CAMERA_POLL_S.",
+        "operationId": "list_cameras_api_cameras_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Cameras",
+        "tags": [
+          "cameras"
+        ]
+      },
+      "post": {
+        "description": "Register a camera. Idempotent on rtsp_url: the same address twice returns the existing row instead of a duplicate.",
+        "operationId": "create_camera_api_cameras_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the request body is not parseable JSON"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Camera",
+        "tags": [
+          "cameras"
+        ]
+      }
+    },
+    "/api/cameras/{cid}": {
+      "delete": {
+        "description": "Remove a camera and its zones. Stored events stay: they are the record of what happened.",
+        "operationId": "delete_camera_api_cameras__cid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Camera",
+        "tags": [
+          "cameras"
+        ]
+      },
+      "get": {
+        "description": "One camera by id.",
+        "operationId": "get_camera_api_cameras__cid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Camera",
+        "tags": [
+          "cameras"
+        ]
+      },
+      "patch": {
+        "description": "Change a camera's stride, target FPS, name or enabled flag without re-registering it.",
+        "operationId": "patch_camera_api_cameras__cid__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CameraPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the request body is not parseable JSON"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Camera",
+        "tags": [
+          "cameras"
+        ]
+      }
+    },
+    "/api/cameras/{cid}/frame.jpg": {
+      "get": {
+        "description": "Latest analysed frame. The worker overwrites one file per camera; a rename makes it atomic.",
+        "operationId": "latest_frame_api_cameras__cid__frame_jpg_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {}
+            },
+            "description": "JPEG of the last analysed frame"
+          },
+          "204": {
+            "description": "the camera exists but has not produced an analysed frame yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Latest Frame",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/cameras/{cid}/status": {
+      "post": {
+        "description": "Internal: a reader reports a connection-state change, which feeds the ledger and the channel alerts.",
+        "operationId": "post_status_api_cameras__cid__status_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the request body is not parseable JSON"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Status",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/cameras/{cid}/stream.mjpg": {
+      "get": {
+        "description": "multipart/x-mixed-replace stream for the console tile.",
+        "operationId": "mjpeg_stream_api_cameras__cid__stream_mjpg_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "title": "Cid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fps",
+            "required": false,
+            "schema": {
+              "default": 5.0,
+              "title": "Fps",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mjpeg Stream",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/debug/bundle": {
+      "get": {
+        "description": "Everything an on-call engineer needs to hand over a problem without SSH.\n\nDeliberately contains no secrets: RTSP URLs are reduced to host:port, because camera\ncredentials live in URLs and a support bundle gets pasted into tickets.",
+        "operationId": "debug_bundle_api_debug_bundle_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "activity_limit",
+            "required": false,
+            "schema": {
+              "default": 300,
+              "title": "Activity Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Debug Bundle",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/events": {
+      "get": {
+        "description": "The event store, newest first, filtered by camera, event type and time window.",
+        "operationId": "list_events_api_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "camera_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Events",
+        "tags": [
+          "events"
+        ]
+      },
+      "post": {
+        "description": "Internal: the worker posts one verified event with its snapshot and clip names.",
+        "operationId": "create_event_api_events_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the snapshot is not valid base64 or not a JPEG"
+          },
+          "413": {
+            "description": "the snapshot is larger than MAX_SNAPSHOT_BYTES"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Event",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/stats": {
+      "get": {
+        "description": "Counts per event type and per object class.",
+        "operationId": "event_stats_api_events_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Event Stats",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/{eid}/clip": {
+      "get": {
+        "description": "The four-second annotated clip around an event, when the worker could write one.",
+        "operationId": "event_clip_api_events__eid__clip_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Event Clip",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/events/{eid}/evidence": {
+      "get": {
+        "description": "Everything needed to judge one event later, in one call.\n\nThe event alone says what the detector decided; the snapshot says what it saw; the activity log\naround it says whether the system was healthy at that moment (a channel that had just reconnected\nexplains a lot of strange tracks). Keeping them together is the difference between an alert and an\nincident report someone can act on.",
+        "operationId": "event_evidence_api_events__eid__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Eid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "window_s",
+            "required": false,
+            "schema": {
+              "default": 15.0,
+              "title": "Window S",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Event Evidence",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/{eid}/snapshot": {
+      "get": {
+        "description": "Annotated JPEG of the moment the event fired.",
+        "operationId": "event_snapshot_api_events__eid__snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Eid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Event Snapshot",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/api/metrics": {
+      "get": {
+        "description": "Tiny Prometheus text endpoint \u2014 enough to scrape channel health from day one.",
+        "operationId": "metrics_api_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Metrics",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/system": {
+      "get": {
+        "description": "Host-level load as the container sees it. Honest note: inside a container these are\nthe host counters, which is what an on-prem single-server deployment wants to watch.",
+        "operationId": "system_info_api_system_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "System Info",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/worker/health": {
+      "get": {
+        "description": "Last heartbeat, its age, and whether the worker counts as alive.",
+        "operationId": "get_worker_health_api_worker_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Worker Health",
+        "tags": [
+          "health"
+        ]
+      },
+      "post": {
+        "description": "Heartbeat from the worker. A change of boot_id, a silence, or a rising oom_kill counter\nis the only reliable evidence that the process died \u2014 the process cannot report its own kill.",
+        "operationId": "worker_health_api_worker_health_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerHealthIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the request body is not parseable JSON"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Health",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/zones": {
+      "get": {
+        "description": "RoI polygons, optionally for a single camera.",
+        "operationId": "list_zones_api_zones_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "camera_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Zones",
+        "tags": [
+          "zones"
+        ]
+      },
+      "post": {
+        "description": "Add a RoI to a camera: a polygon in pixel coordinates plus min_frames, dwell_s and cooldown_s.",
+        "operationId": "create_zone_api_zones_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the request body is not parseable JSON"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Zone",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/api/zones/{zid}": {
+      "delete": {
+        "description": "Remove a RoI. Events already recorded keep their zone id.",
+        "operationId": "delete_zone_api_zones__zid__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "zid",
+            "required": true,
+            "schema": {
+              "title": "Zid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Zone",
+        "tags": [
+          "zones"
+        ]
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Liveness plus a one-line reason when something is wrong, for a load balancer or a cron probe.",
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Healthz",
+        "tags": [
+          "health"
+        ]
+      }
+    }
+  },
+  "servers": [
+    {
+      "description": "compose default (API_PORT)",
+      "url": "http://localhost:8090"
+    }
+  ],
+  "tags": [
+    {
+      "description": "Camera registry and per-channel state. The worker polls this list every 5 s; nothing is configured by editing files.",
+      "name": "cameras"
+    },
+    {
+      "description": "Regions of interest per camera, in normalised [0,1] polygon coordinates. A zone belongs to exactly one camera.",
+      "name": "zones"
+    },
+    {
+      "description": "Intrusion events. Each row carries the decision and the reasons of the second-stage verifier, so a reviewer can replay the rule.",
+      "name": "events"
+    },
+    {
+      "description": "Operational timeline: what the system did, in order, with a stable code and a JSON context. First place to look at 3 a.m.",
+      "name": "activity"
+    },
+    {
+      "description": "Worker heartbeat, SLO alerts, Prometheus text, support bundle.",
+      "name": "health"
+    },
+    {
+      "description": "Live frames and event snapshots (JPEG / MJPEG).",
+      "name": "media"
+    }
+  ]
+}

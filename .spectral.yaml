@@ -1,0 +1,49 @@
+# The generated OpenAPI document is the contract, so it is linted like source code.
+# spectral:oas already enforces operationIds, success responses and schema sanity; the three rules below
+# are the ones this service kept getting wrong by hand (untagged operations, routes with no explanation,
+# and an info block that says nothing).
+extends: ["spectral:oas"]
+
+rules:
+  operation-tags: error
+  operation-operationId: error
+  operation-success-response: error
+  oas3-valid-schema-example: error
+
+  b2-known-tags:
+    description: Tags must come from the fixed set the console groups by.
+    severity: error
+    given: "$.paths[*][*].tags[*]"
+    then:
+      function: enumeration
+      functionOptions:
+        values: [cameras, zones, events, activity, health, media]
+
+  b2-explained:
+    description: Every operation explains itself (FastAPI fills this from the endpoint docstring).
+    severity: error
+    given: "$.paths[*][get,post,patch,put,delete]"
+    then:
+      field: description
+      function: truthy
+
+  b2-info-explained:
+    description: The info block is the front page of the contract and must say how the pieces talk.
+    severity: error
+    given: "$.info.description"
+    then:
+      function: length
+      functionOptions:
+        min: 200
+
+  b2-response-schema-or-empty:
+    description: A 2xx response must declare a schema or be explicitly schemaless (204, octet-stream).
+    severity: warn
+    given: "$.paths[*][get,post,patch,put,delete].responses[2??]"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          anyOf:
+            - required: [schema]
+            - required: [content]

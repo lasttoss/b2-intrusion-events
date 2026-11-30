@@ -16,7 +16,7 @@ jobs:
       - name: install
         run: pip install -r app/requirements-dev.txt
       - name: lint
-        run: ruff check app tools tests
+        run: ruff check app tools tests bench
       - name: unit tests
         run: python -m pytest -q
       - name: no secrets in the tree
@@ -29,3 +29,43 @@ jobs:
           if git ls-files | grep -E '(^|/)\.env$|(^|/)\.env\.[^.]+$' | grep -v '\.example$' ; then
             echo "a real .env file is tracked"; exit 1
           fi
+
+  contract:
+    # The generated OpenAPI document is the service's contract, so CI lints it and fuzzes the server
+    # against it. Both jobs are cheap and both have caught real defects (documented 404s missing,
+    # 500s on malformed input), which is why they are gates and not suggestions.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: install
+        run: |
+          pip install -r app/requirements-dev.txt
+          pip install schemathesis
+      - name: the committed document matches the code
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          sys.path.insert(0, "app")
+          from b2.api import app
+          live = json.loads(json.dumps(app.openapi(), sort_keys=True))
+          committed = json.loads(pathlib.Path("docs/openapi.json").read_text())
+          if live != committed:
+              print("docs/openapi.json is stale: run scripts/openapi.sh and commit the result")
+              raise SystemExit(1)
+          PY
+      - name: spectral (style of the contract)
+        run: npx --yes @stoplight/spectral-cli@6 lint docs/openapi.json -r .spectral.yaml --fail-severity=error
+      - name: schemathesis (behaviour of the contract)
+        run: |
+          DB_PATH=/tmp/ci.db OUT_DIR=/tmp/ci WEB_DIR=app/web API_TOKEN= SLO_WATCH_S=3600 \
+            python -m uvicorn b2.api:app --app-dir app --port 8123 --log-level warning &
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:8123/healthz >/dev/null && break; sleep 0.5; done
+          schemathesis run docs/openapi.json --url http://127.0.0.1:8123 \
+            --max-examples 12 --checks all --exclude-checks positive_data_acceptance --phases fuzzing \
+            --exclude-path "/api/cameras/{cid}/stream.mjpg"

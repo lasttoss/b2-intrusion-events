@@ -27,3 +27,4 @@ __pycache__/
 
 # playwright mcp scratch
 .playwright-mcp/
+.schemathesis/

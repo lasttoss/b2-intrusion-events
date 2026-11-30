@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Path as PathParam, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -25,6 +25,9 @@ FRAME_DIR = OUT / "live"
 SNAP_DIR = OUT / "snap"
 
 API_TOKEN = os.getenv("API_TOKEN", "").strip()
+# An annotated 512-wide JPEG is ~40 KB, a full-frame one ~200 KB; 8 MB is generous for a real camera and
+# small enough that one bad request cannot fill the disk.
+MAX_SNAPSHOT_BYTES = int(os.getenv("MAX_SNAPSHOT_BYTES", str(8 * 1024 * 1024)))
 store = Store(DB)
 store.init()
 FRAME_DIR.mkdir(parents=True, exist_ok=True)
@@ -173,6 +176,7 @@ TAGS = [
 ]
 
 app = FastAPI(
+    servers=[{"url": "http://localhost:8090", "description": "compose default (API_PORT)"}],
     title="B2 intrusion events",
     version="0.1.0",
     lifespan=lifespan,
@@ -203,6 +207,26 @@ app = FastAPI(
 WRITE_METHODS = {"POST", "PATCH", "PUT", "DELETE"}
 OPEN_PATHS = {"/api/events", "/api/activity", "/api/worker/health", "/api/cameras"}  # worker identity
 
+
+# Declared once: a by-id route that can answer 404 has to say so, or the document lies about it
+# (Schemathesis caught nine of these; FastAPI only documents 200 and 422 by default).
+NOT_FOUND = {404: {"description": "the requested object does not exist"}}
+# Starlette answers 400 when the body is not parseable JSON at all (a NUL byte is enough). It is the
+# server's real behaviour, so the contract says so instead of letting a fuzzer find it first.
+BAD_BODY = {400: {"description": "the request body is not parseable JSON"}}
+EVENT_BAD = {400: {"description": "the snapshot is not valid base64 or not a JPEG"},
+             413: {"description": "the snapshot is larger than MAX_SNAPSHOT_BYTES"}}
+NOT_FOUND_OR_BAD_BODY = {**NOT_FOUND, **BAD_BODY}
+# Event ids are uuid4 hex; the media routes check the shape before touching the filesystem.
+EID_RE = r"^[0-9a-f]{32}$"   # event ids are uuid4 hex; the shape is part of the contract
+
+
+def _is_file(path: Path) -> bool:
+    """`path.is_file()` that answers False instead of raising for an absurd name (ENAMETOOLONG, EINVAL)."""
+    try:
+        return path.is_file()
+    except OSError:
+        return False
 
 @app.middleware("http")
 async def require_token(request, call_next):
@@ -246,15 +270,20 @@ class ZoneIn(BaseModel):
 
 
 class EventIn(BaseModel):
-    ts: float
-    camera_id: str
+    # Bounds are not decoration: an unbounded integer overflows SQLite's INTEGER and used to surface as a
+    # 500 from the insert (found by the contract fuzzer, pinned by tests/test_event_ingest.py).
+    ts: float = Field(gt=0, allow_inf_nan=False)
+    camera_id: str = Field(min_length=1)
     zone_id: str | None = None
-    event_type: str
-    object_class: str
-    confidence: float
-    frame_no: int
-    track_id: int
-    decision: str
+    event_type: str = Field(min_length=1, max_length=32)
+    object_class: str = Field(min_length=1, max_length=32)
+    confidence: float = Field(ge=0, le=1)
+    frame_no: int = Field(ge=0, le=2**31 - 1)
+    # Required, not optional: this endpoint is the worker's write path, and an event without a track, a
+    # decision and its reasons is the thing the console cannot explain. The payload the report documents
+    # marks track_id/decision/evidence as bonus; the service still refuses to store an event without them.
+    track_id: int = Field(ge=-1, le=2**31 - 1)
+    decision: str = Field(min_length=1, max_length=32)
     evidence: dict
     snapshot_b64: str | None = None
     # relative path written by the worker when it managed to encode the clip (clips/<name>.mp4).
@@ -330,6 +359,7 @@ async def ws_events(ws: WebSocket):
 # --------------------------------------------------------------------- cameras
 @app.get("/api/cameras", tags=["cameras"])
 def list_cameras():
+    """Every registered camera with its RoI count, connection state, read FPS and last error. This doubles as the worker's plan, so a change here is picked up within CAMERA_POLL_S."""
     status = store.list_status()
     out = []
     for cam in store.list_cameras():
@@ -342,36 +372,41 @@ def list_cameras():
     return out
 
 
-@app.get("/api/cameras/{cid}", tags=["cameras"])
+@app.get("/api/cameras/{cid}", tags=["cameras"], responses=NOT_FOUND)
 def get_camera(cid: str):
+    """One camera by id."""
     cam = store.get_camera(cid)
     if not cam:
         raise HTTPException(404, "camera not found")
     return cam
 
 
-@app.post("/api/cameras", status_code=201)
+@app.post("/api/cameras", status_code=201, tags=["cameras"], responses=BAD_BODY)
 def create_camera(payload: CameraIn):
+    """Register a camera. Idempotent on rtsp_url: the same address twice returns the existing row instead of a duplicate."""
     return store.create_camera(payload.name, payload.rtsp_url, payload.resolution,
                                payload.target_fps, payload.every_n)
 
 
-@app.patch("/api/cameras/{cid}", tags=["cameras"])
+@app.patch("/api/cameras/{cid}", tags=["cameras"], responses=NOT_FOUND_OR_BAD_BODY)
 def patch_camera(cid: str, payload: CameraPatch):
+    """Change a camera's stride, target FPS, name or enabled flag without re-registering it."""
     if not store.get_camera(cid):
         raise HTTPException(404, "camera not found")
     return store.update_camera(cid, payload.model_dump(exclude_none=True))
 
 
-@app.delete("/api/cameras/{cid}", status_code=204)
+@app.delete("/api/cameras/{cid}", status_code=204, tags=["cameras"], responses=NOT_FOUND)
 def delete_camera(cid: str):
+    """Remove a camera and its zones. Stored events stay: they are the record of what happened."""
     if not store.delete_camera(cid):
         raise HTTPException(404, "camera not found")
     return Response(status_code=204)
 
 
-@app.post("/api/cameras/{cid}/status", tags=["health"])
+@app.post("/api/cameras/{cid}/status", tags=["health"], responses=NOT_FOUND_OR_BAD_BODY)
 async def post_status(cid: str, payload: StatusIn):
+    """Internal: a reader reports a connection-state change, which feeds the ledger and the channel alerts."""
     if not store.get_camera(cid):
         raise HTTPException(404, "camera not found")
     store.set_status(cid, payload.state, payload.fps, payload.infer_ms, payload.last_frame_ts,
@@ -381,7 +416,7 @@ async def post_status(cid: str, payload: StatusIn):
 
 
 # -------------------------------------------------------------------- activity
-@app.post("/api/activity", status_code=201)
+@app.post("/api/activity", status_code=201, tags=["activity"], responses=BAD_BODY)
 async def post_activity(payload: ActivityIn):
     """The worker reports what it did and what went wrong; the API keeps the timeline."""
     aid = store.add_activity(payload.level, payload.component, payload.code, payload.message,
@@ -395,11 +430,13 @@ async def post_activity(payload: ActivityIn):
 @app.get("/api/activity", tags=["activity"])
 def list_activity(level: str | None = None, component: str | None = None,
                   camera_id: str | None = None, code: str | None = None, limit: int = 200):
+    """The activity ledger, newest first, filterable by level, component, camera and code."""
     return store.list_activity(level, component, camera_id, code, limit)
 
 
 @app.get("/api/activity/summary", tags=["activity"])
 def activity_summary(window_s: int = 900):
+    """Counts per level and per code in a window: what the console banner reads."""
     return store.activity_summary(min(max(window_s, 60), 86400))
 
 
@@ -473,7 +510,7 @@ WORKER: dict = {"boot_id": None, "last_seen": 0.0, "mem": {}, "pid": None,
 SLO.update({"worker_silent_s": 15.0, "memory_warn_pct": 85.0, "memory_crit_pct": 95.0})
 
 
-@app.post("/api/worker/health", tags=["health"])
+@app.post("/api/worker/health", tags=["health"], responses=BAD_BODY)
 async def worker_health(payload: WorkerHealthIn):
     """Heartbeat from the worker. A change of boot_id, a silence, or a rising oom_kill counter
     is the only reliable evidence that the process died — the process cannot report its own kill."""
@@ -530,6 +567,7 @@ async def worker_health(payload: WorkerHealthIn):
 
 @app.get("/api/worker/health", tags=["health"])
 def get_worker_health():
+    """Last heartbeat, its age, and whether the worker counts as alive."""
     age = time.time() - WORKER["last_seen"] if WORKER["last_seen"] else None
     return {"boot_id": WORKER["boot_id"], "pid": WORKER["pid"], "alive": bool(age is not None and age < SLO["worker_silent_s"]),
             "last_seen_age_s": round(age, 1) if age is not None else None,
@@ -546,7 +584,7 @@ def list_alerts():
     return {"thresholds": SLO, "active": list(ACTIVE.values()) or evaluate_slo()}
 
 
-@app.get("/api/metrics", response_class=Response)
+@app.get("/api/metrics", response_class=Response, tags=["health"])
 def metrics():
     """Tiny Prometheus text endpoint — enough to scrape channel health from day one."""
     status = store.list_status()
@@ -586,11 +624,13 @@ def metrics():
 # ----------------------------------------------------------------------- zones
 @app.get("/api/zones", tags=["zones"])
 def list_zones(camera_id: str | None = None):
+    """RoI polygons, optionally for a single camera."""
     return store.list_zones(camera_id)
 
 
-@app.post("/api/zones", status_code=201)
+@app.post("/api/zones", status_code=201, tags=["zones"], responses=NOT_FOUND_OR_BAD_BODY)
 def create_zone(payload: ZoneIn):
+    """Add a RoI to a camera: a polygon in pixel coordinates plus min_frames, dwell_s and cooldown_s."""
     if not store.get_camera(payload.camera_id):
         raise HTTPException(404, "camera not found")
     if len(payload.polygon) < 3:
@@ -598,8 +638,9 @@ def create_zone(payload: ZoneIn):
     return store.upsert_zone(payload.model_dump())
 
 
-@app.delete("/api/zones/{zid}", status_code=204)
+@app.delete("/api/zones/{zid}", status_code=204, tags=["zones"], responses=NOT_FOUND)
 def delete_zone(zid: str):
+    """Remove a RoI. Events already recorded keep their zone id."""
     if not store.delete_zone(zid):
         raise HTTPException(404, "zone not found")
     return Response(status_code=204)
@@ -608,44 +649,65 @@ def delete_zone(zid: str):
 # ---------------------------------------------------------------------- events
 @app.get("/api/events", tags=["events"])
 def list_events(camera_id: str | None = None, event_type: str | None = None, limit: int = 100):
+    """The event store, newest first, filtered by camera, event type and time window."""
     return store.list_events(camera_id, event_type, min(max(limit, 1), 500))
 
 
 @app.get("/api/events/stats", tags=["events"])
 def event_stats():
+    """Counts per event type and per object class."""
     return store.event_counts()
 
 
-@app.post("/api/events", status_code=201)
+@app.post("/api/events", status_code=201, tags=["events"], responses={**BAD_BODY, **EVENT_BAD})
 async def create_event(payload: EventIn):
+    """Internal: the worker posts one verified event with its snapshot and clip names."""
     import base64
+    import binascii
     import uuid as _uuid
 
     data = payload.model_dump()
     snap_b64 = data.pop("snapshot_b64", None)
     eid = _uuid.uuid4().hex
     if snap_b64:
+        # A malformed snapshot used to be a 500 from deep inside the base64 module; the worker's own
+        # upload is trusted, but the endpoint is reachable by anyone with the token, so it validates.
+        try:
+            raw = base64.b64decode(snap_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(400, f"snapshot_b64 is not valid base64: {exc}") from exc
+        if len(raw) > MAX_SNAPSHOT_BYTES:
+            raise HTTPException(413, f"snapshot is larger than {MAX_SNAPSHOT_BYTES} bytes")
+        if not raw.startswith(b"\xff\xd8"):
+            raise HTTPException(400, "snapshot_b64 is not a JPEG (magic bytes missing)")
         # write the image first: an event row must never point at a file that is not there
         path = SNAP_DIR / f"{eid}.jpg"
-        path.write_bytes(base64.b64decode(snap_b64))
+        path.write_bytes(raw)
         data["snapshot"] = f"snap/{eid}.jpg"
     # note: `snapshot` is not a field of EventIn, so the path can only be the one written above --
     # a client cannot point an event at an arbitrary file
+    # the response shape must not depend on whether a snapshot existed: a caller reading `snapshot` gets
+    # null instead of a KeyError
+    data.setdefault("snapshot", None)
+    data.setdefault("clip", None)
     ev = store.add_event(data, event_id=eid)
     await hub.broadcast({"type": "event", **ev})
     return ev
 
 
-@app.get("/api/events/{eid}/snapshot", tags=["media"])
-def event_snapshot(eid: str):
-    path = SNAP_DIR / f"{eid}.jpg"
-    if not path.exists():
+@app.get("/api/events/{eid}/snapshot", tags=["media"], responses=NOT_FOUND)
+def event_snapshot(eid: str = PathParam(..., pattern=EID_RE)):
+    """Annotated JPEG of the moment the event fired."""
+    ev = store.get_event(eid)
+    rel = (ev or {}).get("snapshot") or ""
+    path = (OUT / rel) if rel else SNAP_DIR / f"{eid}.jpg"
+    if not ev or not path.is_file():
         raise HTTPException(404, "snapshot not found")
     return FileResponse(path, media_type="image/jpeg")
 
 
-@app.get("/api/events/{eid}/clip", tags=["media"])
-def event_clip(eid: str):
+@app.get("/api/events/{eid}/clip", tags=["media"], responses=NOT_FOUND)
+def event_clip(eid: str = PathParam(..., pattern=EID_RE)):
     """The four-second annotated clip around an event, when the worker could write one."""
     ev = store.get_event(eid)
     if ev is None:
@@ -657,8 +719,8 @@ def event_clip(eid: str):
     return FileResponse(path, media_type="video/mp4")
 
 
-@app.get("/api/events/{eid}/evidence", tags=["events"])
-def event_evidence(eid: str, window_s: float = 15.0):
+@app.get("/api/events/{eid}/evidence", tags=["events"], responses=NOT_FOUND)
+def event_evidence(eid: str = PathParam(..., pattern=EID_RE), window_s: float = 15.0):
     """Everything needed to judge one event later, in one call.
 
     The event alone says what the detector decided; the snapshot says what it saw; the activity log
@@ -684,26 +746,35 @@ def event_evidence(eid: str, window_s: float = 15.0):
 
 
 # ------------------------------------------------------- live frame (MJPEG-ish)
-@app.get("/api/cameras/{cid}/frame.jpg", tags=["media"])
+@app.get("/api/cameras/{cid}/frame.jpg", tags=["media"],
+         responses={
+             200: {"description": "JPEG of the last analysed frame",
+                   "content": {"image/jpeg": {}}},
+             204: {"description": "the camera exists but has not produced an analysed frame yet"},
+         },
+         response_class=Response)
 def latest_frame(cid: str):
     """Latest analysed frame. The worker overwrites one file per camera; a rename makes it atomic."""
     path = FRAME_DIR / f"{cid}.jpg"
-    if not path.exists():
-        # A camera that was registered a second ago has no analysed frame yet, and the worker needs
-        # about two seconds for the first one. 404 paints a broken-image icon in the console, so the
-        # honest answer is 204 with no body and the console draws "waiting for the first frame".
+    # A camera registered a second ago has no analysed frame yet and the worker needs about two seconds
+    # for the first one. 404 paints a broken-image icon in the console, so the honest answer is 204 with
+    # no body and the console draws "waiting for the first frame". An absurd camera id gets the same
+    # answer instead of a 500 from the filesystem.
+    if not _is_file(path):
         return Response(status_code=204)
+    return FileResponse(path, media_type="image/jpeg")
 
 
 @app.get("/api/cameras/{cid}/stream.mjpg", tags=["media"])
 def mjpeg_stream(cid: str, fps: float = 5.0):
+    """multipart/x-mixed-replace stream for the console tile."""
     boundary = "frame"
     gap = 1.0 / max(0.5, min(fps, 15.0))
 
     def gen():
         while True:
             path = FRAME_DIR / f"{cid}.jpg"
-            if path.exists():
+            if _is_file(path):
                 yield (b"--" + boundary.encode() + b"\r\nContent-Type: image/jpeg\r\n" +
                        f"Content-Length: {path.stat().st_size}\r\n\r\n".encode() + path.read_bytes() + b"\r\n")
             time.sleep(gap)
@@ -743,6 +814,7 @@ def favicon():
 
 @app.get("/healthz", tags=["health"])
 def healthz():
+    """Liveness plus a one-line reason when something is wrong, for a load balancer or a cron probe."""
     return {"ok": True, "cameras": len(store.list_cameras()), "ws_clients": len(hub.clients)}
 
 
