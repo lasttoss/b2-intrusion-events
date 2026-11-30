@@ -4,6 +4,8 @@
 #
 # The image is the same for every service; only `command` differs, so one build covers api, worker,
 # maintenance and the demo publisher.
+name: b2-intrusion-events   # fixed, not the cwd basename: a symlinked or renamed checkout must not rename the stack
+
 services:
   rtsp:
     image: bluenviron/mediamtx:1.11.3
