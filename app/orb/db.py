@@ -27,6 +27,18 @@ CREATE TABLE IF NOT EXISTS zones (
     dwell_s      REAL NOT NULL DEFAULT 3.0,
     cooldown_s   REAL NOT NULL DEFAULT 8.0
 );
+CREATE TABLE IF NOT EXISTS notifications (
+    id            TEXT PRIMARY KEY,
+    dedupe_key    TEXT NOT NULL,
+    event_id      TEXT,
+    payload       TEXT NOT NULL,
+    attempts      INTEGER NOT NULL DEFAULT 0,
+    next_try_ts   REAL NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'pending',
+    last_error    TEXT,
+    created_at    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notifications_due ON notifications(state, next_try_ts);
 CREATE TABLE IF NOT EXISTS events (
     id           TEXT PRIMARY KEY,
     ts           REAL NOT NULL,
@@ -157,6 +169,80 @@ class Store:
     def delete_zone(self, zid: str) -> bool:
         with self.conn() as con:
             return con.execute("DELETE FROM zones WHERE id=?", (zid,)).rowcount > 0
+
+    # ---- notifications: the event is the truth, a delivery is one attempt at telling someone
+    def enqueue_notification(self, ev: dict, dedupe_key: str, coalesce_s: float,
+                             max_per_day: int, now: float | None = None) -> dict | None:
+        """Add a delivery unless one for the same key is already waiting, or the daily cap is reached.
+
+        Coalescing is what keeps a busy lane from sending forty messages: within the window the first
+        message stands and the rest only bump its count, so an operator sees "12 events" instead of 12
+        notifications. Returns None when the message was dropped on purpose.
+        """
+        now = time.time() if now is None else now
+        with self.conn() as con:
+            pending = con.execute(
+                "SELECT * FROM notifications WHERE dedupe_key=? AND state='pending' AND created_at>=? "
+                "ORDER BY created_at DESC LIMIT 1", (dedupe_key, now - coalesce_s)).fetchone()
+            if pending:
+                row = dict(pending)
+                payload = json.loads(row["payload"])
+                payload["coalesced"] = int(payload.get("coalesced", 1)) + 1
+                payload["latest_event_id"] = ev.get("id")
+                con.execute("UPDATE notifications SET payload=?, event_id=? WHERE id=?",
+                            (json.dumps(payload, ensure_ascii=False), ev.get("id"), row["id"]))
+                return dict(row, payload=json.dumps(payload, ensure_ascii=False), coalesced=True)
+            sent_today = con.execute(
+                "SELECT COUNT(*) FROM notifications WHERE dedupe_key=? AND created_at>=?",
+                (dedupe_key, now - 86400)).fetchone()[0]
+            if max_per_day and sent_today >= max_per_day:
+                return None
+            nid = uuid.uuid4().hex
+            payload = {"event_id": ev.get("id"), "latest_event_id": ev.get("id"), "coalesced": 1,
+                       "camera_id": ev.get("camera_id"), "zone_id": ev.get("zone_id"),
+                       "event_type": ev.get("event_type"), "object_class": ev.get("object_class"),
+                       "confidence": ev.get("confidence"), "ts": ev.get("ts")}
+            con.execute(
+                "INSERT INTO notifications (id,dedupe_key,event_id,payload,next_try_ts,created_at) "
+                "VALUES (?,?,?,?,?,?)",
+                (nid, dedupe_key, ev.get("id"), json.dumps(payload, ensure_ascii=False), now, now))
+            return {"id": nid, "dedupe_key": dedupe_key, "event_id": ev.get("id"),
+                    "payload": json.dumps(payload, ensure_ascii=False), "attempts": 0,
+                    "state": "pending", "coalesced": False}
+
+    def due_notifications(self, limit: int = 20, now: float | None = None) -> list[dict]:
+        now = time.time() if now is None else now
+        with self.conn() as con:
+            rows = con.execute(
+                "SELECT * FROM notifications WHERE state='pending' AND next_try_ts<=? "
+                "ORDER BY next_try_ts LIMIT ?", (now, limit)).fetchall()
+            return [dict(r) for r in rows]
+
+    def record_delivery(self, nid: str, ok: bool, error: str | None = None,
+                        retry_in: float | None = None, state: str | None = None,
+                        now: float | None = None) -> dict | None:
+        now = time.time() if now is None else now
+        with self.conn() as con:
+            row = con.execute("SELECT * FROM notifications WHERE id=?", (nid,)).fetchone()
+            if row is None:
+                return None
+            attempts = int(row["attempts"]) + 1
+            new_state = state or ("sent" if ok else "pending")
+            next_try = now if ok else now + (retry_in or 0)
+            con.execute("UPDATE notifications SET attempts=?, state=?, next_try_ts=?, last_error=? WHERE id=?",
+                        (attempts, new_state, next_try, None if ok else (error or "")[:500], nid))
+            out = dict(row, attempts=attempts, state=new_state, next_try_ts=next_try,
+                       last_error=None if ok else error)
+            return out
+
+    def notification_stats(self, now: float | None = None) -> dict:
+        now = time.time() if now is None else now
+        with self.conn() as con:
+            counts = {state: n for state, n in con.execute(
+                "SELECT state, COUNT(*) FROM notifications GROUP BY state")}
+            last24 = con.execute("SELECT COUNT(*) FROM notifications WHERE created_at>=?",
+                                 (now - 86400,)).fetchone()[0]
+        return {"by_state": counts, "last_24h": last24}
 
     # ---- events
     def add_event(self, ev: dict, event_id: str | None = None) -> dict:

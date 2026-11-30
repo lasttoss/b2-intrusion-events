@@ -286,6 +286,63 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "NotifyResultIn": {
+        "description": "One delivery attempt. `state` is set by the notifier only for the terminal case.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 8,
+            "title": "Id",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "retry_in": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry In"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "pattern": "^(sent|dead|pending)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "required": [
+          "id",
+          "ok"
+        ],
+        "title": "NotifyResultIn",
+        "type": "object"
+      },
       "StatusIn": {
         "properties": {
           "fps": {
@@ -1396,6 +1453,114 @@
         "summary": "Metrics",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/notify/pending": {
+      "get": {
+        "description": "Internal: outbox rows whose next attempt is due. The notifier is the only caller.",
+        "operationId": "notify_pending_api_notify_pending_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Notify Pending",
+        "tags": [
+          "notify"
+        ]
+      }
+    },
+    "/api/notify/result": {
+      "post": {
+        "description": "Internal: the notifier reports one attempt, so the retry ladder and the dead letter live in the DB.",
+        "operationId": "notify_result_api_notify_result_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyResultIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "the request body is not parseable JSON"
+          },
+          "404": {
+            "description": "the requested object does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Notify Result",
+        "tags": [
+          "notify"
+        ]
+      }
+    },
+    "/api/notify/stats": {
+      "get": {
+        "description": "Queue depth per state, for the console banner and for the report's reliability section.",
+        "operationId": "notify_stats_api_notify_stats_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Notify Stats",
+        "tags": [
+          "notify"
         ]
       }
     },

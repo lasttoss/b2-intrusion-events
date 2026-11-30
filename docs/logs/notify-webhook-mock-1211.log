@@ -1,0 +1,5 @@
+# kakao_work_webhook transport against a local mock receiver 2026-11-30T12:11:47+07:00
+## 6 outbox rows delivered, payload shape as Kakao Work expects (text + blocks)
+## mock answers 200; the transport reports sent=6, retry=0, dead=0
+messages received: 6
+[mock] #1 {"text": "*Intrusion detected*\ncar · exit · confidence 0.89 · zone 97861c9b1a41 · camera 446a3ae4d770\nhttp://localhost:8090/#event-f6adf91a838848419065ad6b2690746f", "blocks": [{"type": "text", "text": "Intrusion detected\ncar · exit · confidence 0.89 · zone 97861c9b1a41 · camera 446a3ae4d770"}], "meta": {"event_id": "f6adf91a838848419065ad6b2690746f", "latest_event_id": "f6adf

@@ -1,0 +1,29 @@
+# Path B: bare metal. The API is a short-lived-friendly process with one job (serve, read the database,
+# append to the ledger), so systemd restarts it in a second and there is no orchestration to justify.
+[Unit]
+Description=B2 intrusion events — API and console
+Documentation=file:///opt/b2/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=b2
+Group=b2
+WorkingDirectory=/opt/b2
+EnvironmentFile=/etc/b2/api.env
+# The unit never carries secrets itself: /etc/b2/api.env is root-owned, mode 0640, and is the one file an
+# operator edits.
+ExecStart=/opt/b2/.venv/bin/uvicorn b2.api:app --app-dir /opt/b2/app --host 0.0.0.0 --port 8090
+Restart=always
+RestartSec=2
+# memory and file-descriptor ceilings: a runaway query or a stuck stream should hit a wall the supervisor can see
+MemoryMax=1G
+LimitNOFILE=8192
+# journald is the ledger's second copy; the first copy is the database, so losing logs is survivable
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=b2-api
+
+[Install]
+WantedBy=multi-user.target

@@ -15,10 +15,14 @@ from pathlib import Path
 DB = os.getenv("DB_PATH", "/out/b2.db")
 OUT = Path(os.getenv("OUT_DIR", "/out"))
 SNAP = OUT / "snap"
+CLIPS = OUT / "clips"
 BACKUPS = OUT / "backups"
 ACTIVITY_DAYS = float(os.getenv("ACTIVITY_RETENTION_DAYS", "7"))
 EVENT_DAYS = float(os.getenv("EVENT_RETENTION_DAYS", "90"))
 SNAPSHOT_DAYS = float(os.getenv("SNAPSHOT_RETENTION_DAYS", "30"))
+# Clips are the biggest thing on disk (a 4 s 512-wide mp4 is ~350 KB, and a busy lane writes one per event),
+# so they get their own, shorter horizon: the snapshot alone is enough to judge most events later.
+CLIP_DAYS = float(os.getenv("CLIP_RETENTION_DAYS", "14"))
 BACKUP_KEEP = int(os.getenv("BACKUP_KEEP", "7"))
 
 
@@ -50,6 +54,19 @@ def prune(db_path: str = DB) -> dict:
             except FileNotFoundError:
                 pass
     removed["snapshots"] = files
+
+    clip_cutoff = now - CLIP_DAYS * 86400
+    clips = 0
+    if CLIPS.is_dir():
+        referenced = _referenced_clips(db_path)
+        for path in CLIPS.glob("*.mp4"):
+            try:
+                if path.stat().st_mtime < clip_cutoff or path.name not in referenced:
+                    path.unlink()
+                    clips += 1
+            except FileNotFoundError:
+                pass
+    removed["clips"] = clips
     return removed
 
 
@@ -60,6 +77,18 @@ def _referenced_snapshots(db_path: str) -> set[str]:
     try:
         for (snap,) in con.execute("SELECT snapshot FROM events WHERE snapshot IS NOT NULL"):
             out.add(Path(snap).stem)
+    finally:
+        con.close()
+    return out
+
+
+def _referenced_clips(db_path: str) -> set[str]:
+    """Same rule as snapshots: an orphan clip is a leak, a referenced one is evidence."""
+    out: set[str] = set()
+    con = sqlite3.connect(db_path, timeout=10)
+    try:
+        for (clip,) in con.execute("SELECT clip FROM events WHERE clip IS NOT NULL"):
+            out.add(Path(clip).name)
     finally:
         con.close()
     return out

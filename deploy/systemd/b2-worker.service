@@ -1,0 +1,34 @@
+# Path B: bare metal worker. Deliberately a separate unit from the API: the worker is the process that holds
+# the model, the decoders and the clip buffers, and restarting it must not take the console down.
+#
+# One worker per host. Two workers on one host would run the detector twice on the same channels; more
+# capacity means more hosts, and sharding cameras across workers is a change the code does not make yet
+# (docs/architecture.md, "scaling").
+[Unit]
+Description=B2 intrusion events — detection worker
+Documentation=file:///opt/b2/README.md
+After=network-online.target b2-api.service
+Wants=network-online.target
+# the worker reads its plan from the API, so starting first only delays the first poll
+After=b2-api.service
+
+[Service]
+Type=simple
+User=b2
+Group=b2
+WorkingDirectory=/opt/b2
+EnvironmentFile=/etc/b2/worker.env
+ExecStart=/opt/b2/.venv/bin/python -m b2.worker analyse
+Restart=always
+RestartSec=3
+# OOM behaviour is explicit: let the kernel pick this process (not the API) and leave a mark systemd reports
+OOMScoreAdjust=200
+MemoryMax=4G
+MemoryHigh=3G
+LimitNOFILE=8192
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=b2-worker
+
+[Install]
+WantedBy=multi-user.target

@@ -52,6 +52,26 @@ def test_code_reads_only_documented_variables():
     assert not undocumented, f"code reads variables that .env.example does not document: {sorted(undocumented)}"
 
 
+def test_deploy_examples_only_name_variables_the_code_reads():
+    """The systemd examples are what an operator copies; naming a variable the code never reads is a trap.
+
+    This caught `MODEL_FILE` in b2-worker.env.example while the worker actually reads `MODEL`: the example
+    looked complete and the worker would have loaded the image's default model path instead.
+    """
+    used: set[str] = set()
+    pattern = re.compile(r"(?:getenv|environ\.get|env\.get)\(\s*[\"']([A-Z0-9_]+)[\"']")
+    for folder in ("app", "tools", "bench"):
+        for py in (ROOT / folder).rglob("*.py"):
+            used |= set(pattern.findall(py.read_text()))
+    # variables that only make sense to compose/systemd itself
+    # read by compose/systemd themselves, or consumed by the images rather than the python code
+    external = {"API_BASE", "OUT_DIR", "PYTHON", "PATH", "IMAGE", "HOST_UID", "HOST_GID",
+                "API_PORT", "RTSP_PORT", "DEMO_VIDEO", "DEMO_PATH"}
+    for twin in (ROOT / "deploy").rglob("*.env.example"):
+        unknown = _vars_in(twin) - used - external
+        assert not unknown, f"{twin.relative_to(ROOT)} names variables no code reads: {sorted(unknown)}"
+
+
 def test_no_real_env_file_is_tracked():
     tracked = subprocess.run(
         ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True

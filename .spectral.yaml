@@ -17,7 +17,7 @@ rules:
     then:
       function: enumeration
       functionOptions:
-        values: [cameras, zones, events, activity, health, media]
+        values: [cameras, zones, events, activity, health, media, notify]
 
   b2-explained:
     description: Every operation explains itself (FastAPI fills this from the endpoint docstring).

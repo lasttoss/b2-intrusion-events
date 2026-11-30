@@ -1,0 +1,14 @@
+# Retention and backup: runs to completion, then exits. A timer owns the schedule.
+[Unit]
+Description=B2 intrusion events — retention and backup pass
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=b2
+Group=b2
+WorkingDirectory=/opt/b2
+EnvironmentFile=/etc/b2/api.env
+ExecStart=/opt/b2/.venv/bin/python -m b2.maintenance --once
+Nice=10
+IOSchedulingClass=idle

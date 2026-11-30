@@ -292,6 +292,15 @@ class EventIn(BaseModel):
     clip: str | None = None
 
 
+class NotifyResultIn(BaseModel):
+    """One delivery attempt. `state` is set by the notifier only for the terminal case."""
+    id: str = Field(min_length=8, max_length=64)
+    ok: bool
+    error: str | None = None
+    retry_in: float | None = Field(None, ge=0, le=86400)
+    state: str | None = Field(None, pattern="^(sent|dead|pending)$")
+
+
 class ActivityIn(BaseModel):
     level: str = Field("info", pattern="^(debug|info|warn|error)$")
     component: str = "worker"
@@ -584,6 +593,36 @@ def list_alerts():
     return {"thresholds": SLO, "active": list(ACTIVE.values()) or evaluate_slo()}
 
 
+@app.get("/api/notify/pending", tags=["notify"])
+def notify_pending(limit: int = 20):
+    """Internal: outbox rows whose next attempt is due. The notifier is the only caller."""
+    items = store.due_notifications(limit)
+    return {"items": items, "stats": store.notification_stats()}
+
+
+@app.post("/api/notify/result", tags=["notify"], responses=NOT_FOUND_OR_BAD_BODY)
+def notify_result(payload: NotifyResultIn):
+    """Internal: the notifier reports one attempt, so the retry ladder and the dead letter live in the DB."""
+    row = store.record_delivery(payload.id, payload.ok, payload.error,
+                                payload.retry_in, payload.state)
+    if row is None:
+        raise HTTPException(404, "notification not found")
+    level = "info" if payload.ok else ("error" if payload.state == "dead" else "warn")
+    store.add_activity(level, "notify",
+                       "NOTIFY_SENT" if payload.ok else ("NOTIFY_DEAD" if payload.state == "dead"
+                                                         else "NOTIFY_RETRY"),
+                       f"{row['dedupe_key']} attempts={row['attempts']}"
+                       + (f" error={payload.error[:120]}" if payload.error else ""),
+                       None, {"attempts": row["attempts"], "state": row["state"]})
+    return row
+
+
+@app.get("/api/notify/stats", tags=["notify"])
+def notify_stats():
+    """Queue depth per state, for the console banner and for the report's reliability section."""
+    return store.notification_stats()
+
+
 @app.get("/api/metrics", response_class=Response, tags=["health"])
 def metrics():
     """Tiny Prometheus text endpoint — enough to scrape channel health from day one."""
@@ -692,6 +731,13 @@ async def create_event(payload: EventIn):
     data.setdefault("clip", None)
     ev = store.add_event(data, event_id=eid)
     await hub.broadcast({"type": "event", **ev})
+    # The outbox row is written after the event row, inside the same request: if the process dies between
+    # them we lose a notification, never an event, and that is the direction the trade-off has to fail in.
+    try:
+        from b2.notify import COALESCE_S, MAX_PER_DAY, dedupe_key
+        store.enqueue_notification(ev, dedupe_key(ev), COALESCE_S, MAX_PER_DAY)
+    except Exception as exc:            # a notification problem must never reject an event
+        print(f"[notify] enqueue failed: {exc}", flush=True)
     return ev
 
 

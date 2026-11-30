@@ -8,8 +8,11 @@ services:
   rtsp:
     image: bluenviron/mediamtx:1.11.3
     restart: unless-stopped
-    # publishers push into mediamtx; the path only has to accept publishing, and RTSP is never exposed on
-    # the host because nothing outside this stack talks to it
+    # publishers push into mediamtx. The port is published because the bare-metal path (deploy/systemd) keeps
+    # the API and the worker as host processes while mediamtx stays a container: keeping it inside the compose
+    # network would make that path depend on Docker DNS for no benefit.
+    ports:
+      - "${RTSP_PORT:-8554}:8554"
     depends_on: [publisher]
 
   publisher:
@@ -70,6 +73,23 @@ services:
       CLIP_RETENTION_DAYS: "${CLIP_RETENTION_DAYS:-7}"
     volumes: ["./out:/out"]
 
+  notifier:
+    # Outbound alerts. Separate from the worker on purpose: the event is the truth and this is only an
+    # attempt at telling someone, so a dead webhook must not be able to slow down detection.
+    image: ${IMAGE:-b2-intrusion-events:dev}
+    command: ["python3", "-m", "b2.notify"]
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      API_BASE: http://api:8080
+      NOTIFY_TRANSPORT: "${NOTIFY_TRANSPORT:-log}"
+      NOTIFY_WEBHOOK_URL: "${NOTIFY_WEBHOOK_URL:-}"
+      KAKAOWORK_WEBHOOK_URL: "${KAKAOWORK_WEBHOOK_URL:-}"
+      NOTIFY_COALESCE_SECONDS: "${NOTIFY_COALESCE_SECONDS:-60}"
+      NOTIFY_MAX_PER_DAY: "${NOTIFY_MAX_PER_DAY:-20}"
+      NOTIFY_POLL_S: "${NOTIFY_POLL_S:-5}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-http://localhost:8090}"
+
   maintenance:
     image: ${IMAGE:-b2-intrusion-events:dev}
     restart: unless-stopped
@@ -99,8 +119,8 @@ services:
       IMGSZ: "${IMGSZ:-640}"
       OUT_DIR: /out
       API_TOKEN: "${API_TOKEN:-}"
-      TARGET_FPS: "${TARGET_FPS:-5}"
-      EVERY_N: "${EVERY_N:-3}"
+      # stride and target FPS belong to the camera row, not to the process: they are set per camera through
+      # the API/console. Process-wide values here would silently lose to whatever the registry says.
       CLIP_SECONDS: "${CLIP_SECONDS:-4}"
       CLIP_FPS: "${CLIP_FPS:-5}"
       CLIP_WIDTH: "${CLIP_WIDTH:-512}"
