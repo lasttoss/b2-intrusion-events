@@ -5,7 +5,7 @@ the `model-router` extension between two providers of the same weights (`command
 agent used: `bash`, `read`, `grep`, `edit`, `playwright` (screenshots), `docker`, `gh`, `ai-memory` (project
 knowledge base). Every claim below was checked against a command's output, not accepted from the model.
 
-The repository was built in one day, prompt by prompt. What follows is the log that matters: the six exchanges
+The repository was built in one day, prompt by prompt. What follows is the log that matters: the seven exchanges
 where the model's first answer was wrong or incomplete and the measurement caught it.
 
 ---
