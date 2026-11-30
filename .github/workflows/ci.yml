@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install
+        run: pip install -r app/requirements-dev.txt
+      - name: lint
+        run: ruff check app tools tests
+      - name: unit tests
+        run: python -m pytest -q
+      - name: no secrets in the tree
+        run: |
+          if git grep -nE '(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})' -- . ; then
+            echo "secret-like string found"; exit 1
+          fi
+      - name: no committed .env
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$|(^|/)\.env\.[^.]+$' | grep -v '\.example$' ; then
+            echo "a real .env file is tracked"; exit 1
+          fi

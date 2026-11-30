@@ -1,0 +1,16 @@
+# Keep the build context small and reproducible: the image needs app/ only.
+.git
+.github
+out
+data
+docs
+bench
+models
+tests
+*.md
+.env
+.env.*
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache

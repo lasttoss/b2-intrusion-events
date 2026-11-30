@@ -1,0 +1,26 @@
+# secrets and local state — a .env is never committed, only its .example twin
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+!deploy/k8s/secret.example.yaml
+
+# generated media / database
+out/
+data/
+models/*.onnx
+models/*.pt
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# local AI review artefacts
+.ai-review.json
+
+# odds and ends
+.DS_Store
