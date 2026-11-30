@@ -26,7 +26,8 @@ spec:
             - name: maintenance
               image: b2-intrusion-events:dev
               imagePullPolicy: IfNotPresent
-              command: ["python3", "-m", "b2.maintenance", "--once"]
+              # One pass is the default (maintenance.main exits after one); --loop is the long-lived form.
+              command: ["python3", "-m", "b2.maintenance"]
               envFrom:
                 - configMapRef: {name: b2-config}
                 - secretRef: {name: b2-secret}

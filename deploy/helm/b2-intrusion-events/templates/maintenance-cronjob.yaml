@@ -1,0 +1,52 @@
+{{- if .Values.maintenance.enabled }}
+# Retention and backup. A CronJob rather than a sidecar loop so a failed pass is visible as a failed Job with
+# its logs, and so nothing runs while the cluster is idle.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-maintenance" (include "b2.fullname" .) }}
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: maintenance
+spec:
+  schedule: {{ .Values.maintenance.schedule | quote }}
+  concurrencyPolicy: {{ .Values.maintenance.concurrencyPolicy }}
+  startingDeadlineSeconds: {{ .Values.maintenance.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: {{ .Values.maintenance.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/component: maintenance
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ .Values.serviceAccount.name | default (include "b2.fullname" .) }}
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "b2.podSecurityContext" . | nindent 12 }}
+          containers:
+            - name: maintenance
+              image: {{ include "b2.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python3", "-m", "b2.maintenance"]  # one pass is the default; --loop is for a long-lived process
+              {{- include "b2.envFrom" . | nindent 14 }}
+              resources:
+                {{- toYaml .Values.maintenance.resources | nindent 16 }}
+              volumeMounts:
+                - name: state
+                  mountPath: /out
+          volumes:
+            - name: state
+              {{- if .Values.persistence.enabled }}
+              persistentVolumeClaim:
+                claimName: {{ include "b2.claimName" . }}
+              {{- else }}
+              emptyDir: {}
+              {{- end }}
+{{- end }}

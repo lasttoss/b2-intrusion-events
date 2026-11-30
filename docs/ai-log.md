@@ -65,9 +65,36 @@ never contained the model, because `.dockerignore` excluded `models/`. All three
 a path written from memory instead of from the file that defines it. After the fix: six pods `Running`, nodePort
 answering 200, events through the PVC (`docs/logs/path-c-kubernetes-*.log`).
 
-**6 · What the model was good at (all day)**
+**6 · Helm chart: lint was green, the cluster was not (23:00)**
 
-Boilerplate with a real structure: the FastAPI surface, the activity/alerts ledger, the retention pass, the 162-test suite,
+> *Prompt:* "chỗ k8s ý tôi muốn helm chart" — turn `deploy/k8s/` into a chart.
+
+The chart itself was the easy part: 14 templates, `helm lint` clean, `helm template` rendering ten objects and
+fourteen with every option on. Then the install crash-looped, twice, and both failures were invisible to lint
+because lint only reads YAML:
+
+1. **The image tag pointed at a pre-rename image.** `b2-intrusion-events:k8s` still had `/srv/orb`, so every
+   container died with `No module named 'b2'`. The fix was `kind load docker-image …:dev` and `image.tag=dev` —
+   but the diagnosis only worked because the log line named the module, not the manifest.
+2. **`python3 -m b2.maintenance --once` had never been a valid command.** One pass is the default; `--once`
+   exits 2. The same broken string was in `deploy/k8s/maintenance.yaml`, `docs/ops-runbook.md` and
+   `docs/incident-response.md`, i.e. the retention CronJob failed at every tick *and* the runbook command a human
+   would type during a disk incident failed too. Two tests now pin both directions: no flags runs one pass,
+   `--once` still exits non-zero.
+
+And one that only showed up on the second install: a chart-created PVC is deleted by `helm uninstall`, taking the
+database, snapshots and clips with it, and a reinstall inside the grace period then schedules against a claim that
+is still terminating. Now annotated `helm.sh/resource-policy: keep`, verified by uninstalling and watching the
+claim stay `Bound` while the pods came back `1/1 Running` and `/healthz` answered 200
+(`docs/logs/path-c-helm-20261130.log`).
+
+The pattern from §5 repeated exactly: **the templates passed every check that did not require a cluster.** What
+caught it was `helm install --wait` failing, `kubectl logs` naming a module, and a `create job --from=cronjob` that
+returned `unrecognized arguments`.
+
+**7 · What the model was good at (all day)**
+
+Boilerplate with a real structure: the FastAPI surface, the activity/alerts ledger, the retention pass, the 164-test suite,
 the runbook and incident-response documents, and prose that stayed consistent with the logs it was given. The
 division of labour that held up: **the model writes, the shell decides.** Every number in the report comes from a
 committed log, and every one of the six bugs above was found by running something, not by asking the model to

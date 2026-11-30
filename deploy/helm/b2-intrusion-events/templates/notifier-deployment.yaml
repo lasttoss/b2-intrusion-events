@@ -1,0 +1,46 @@
+# Outbox poller. One replica: two pollers would race for the same rows, and the API's record_delivery is what
+# keeps that safe but there is nothing to gain from racing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-notifier" (include "b2.fullname" .) }}
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: notifier
+spec:
+  replicas: {{ .Values.notifier.replicas }}
+  selector:
+    matchLabels:
+      app: {{ printf "%s-notifier" (include "b2.fullname" .) }}
+  template:
+    metadata:
+      labels:
+        app: {{ printf "%s-notifier" (include "b2.fullname" .) }}
+        app.kubernetes.io/component: notifier
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name | default (include "b2.fullname" .) }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "b2.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: notifier
+          image: {{ include "b2.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python3", "-m", "b2.notify"]
+          {{- include "b2.envFrom" . | nindent 10 }}
+          env:
+            - name: API_BASE
+              value: http://{{ printf "%s-api" (include "b2.fullname" .) }}
+          resources:
+            {{- toYaml .Values.notifier.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

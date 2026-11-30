@@ -1,4 +1,5 @@
-# Apply everything with: kubectl apply -k deploy/k8s
+# Plain-YAML equivalent of the Helm chart in deploy/helm/b2-intrusion-events, kept for a
+# `kubectl apply -k` with no Helm on the box. Pick one per cluster; the chart is the maintained path.
 #
 # secret.yaml is intentionally NOT listed: create it from secret.example.yaml first, so a fresh clone cannot
 # apply an empty token by accident and think it configured authentication.

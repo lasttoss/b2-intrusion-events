@@ -1,0 +1,23 @@
+{{- $full := include "b2.fullname" . -}}
+b2-intrusion-events is installed in namespace {{ .Release.Namespace }}.
+
+  API (in-cluster)   http://{{ $full }}-api.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+  Console (NodePort) http://<node-ip>:{{ .Values.nodePort.nodePort }}  ({{ if .Values.nodePort.enabled }}enabled{{ else }}DISABLED{{ end }})
+  Swagger            /docs      OpenAPI /openapi.json      AsyncAPI /asyncapi.yaml
+
+{{ if not .Values.secret.apiToken -}}
+No API token was set, so the API accepts unauthenticated writes. That is fine on a closed demo network and
+wrong anywhere else: `--set secret.apiToken=$(openssl rand -hex 24)` and hand the same value to the browser.
+{{- end }}
+
+{{ if eq .Values.config.NOTIFY_TRANSPORT "log" -}}
+Notifications go to the log. Set NOTIFY_TRANSPORT and secret.notifyWebhookUrl to leave the box.
+{{- end }}
+
+Register cameras through the API, then watch the console:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $full }}-api {{ .Values.nodePort.port }}:{{ .Values.service.port }}
+  curl -s localhost:{{ .Values.nodePort.port }}/api/cameras
+  curl -s localhost:{{ .Values.nodePort.port }}/api/alerts
+
+The demo inputs are {{ if .Values.demo.enabled }}enabled{{ else }}off (--set demo.enabled=true to loop the sample clips){{ end }}.

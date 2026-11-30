@@ -1,0 +1,65 @@
+# The detection worker. One replica, deliberately, and Recreate rather than RollingUpdate so two workers never
+# run at once even for the seconds a rollout takes: every extra replica would decode the same cameras and emit a
+# second snapshot per event. It never writes the database — it POSTs to the API — which is why restarting it is
+# always safe.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-worker" (include "b2.fullname" .) }}
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: {{ printf "%s-worker" (include "b2.fullname" .) }}
+  template:
+    metadata:
+      labels:
+        app: {{ printf "%s-worker" (include "b2.fullname" .) }}
+        app.kubernetes.io/component: worker
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name | default (include "b2.fullname" .) }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "b2.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "b2.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python3", "-m", "b2.worker", "analyse"]
+          {{- include "b2.envFrom" . | nindent 10 }}
+          env:
+            - name: API_BASE
+              value: http://{{ printf "%s-api" (include "b2.fullname" .) }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - name: state
+              mountPath: /out
+      volumes:
+        - name: state
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "b2.claimName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -65,7 +65,7 @@ then reduce `CLIP_SECONDS` (a 4 s 512-wide clip is ~8 MB per camera) or lower th
 stage records why a candidate was rejected (`evidence.reasons[]`), so a burst of rejects with
 `class_not_allowed` or `zone_coverage` names the fix.
 
-**P7 — disk.** `docker compose exec maintenance python3 -m b2.maintenance --once` runs retention by hand.
+**P7 — disk.** `docker compose exec maintenance python3 -m b2.maintenance` runs retention by hand.
 Then check what grew: `du -sh out/*`. Snapshots and clips dominate; shorten their retention first.
 
 **P8 — notifications.** `NOTIFY_TRANSPORT=log` is the safe fallback and always works. A webhook that answers

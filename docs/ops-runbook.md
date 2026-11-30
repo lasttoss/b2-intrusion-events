@@ -38,7 +38,7 @@ and from `curl`; no step needs a database client.
 | restart the api | `docker compose restart api` | console reloads; WAL-safe, no event loss |
 | full stop, keep state | `docker compose --profile multi down` | nothing lost: `./out` holds the database, snapshots, clips, backups |
 | wipe the generated state | `docker compose --profile multi down && make clean` | history is gone; only do this on a demo box |
-| back up by hand | `docker compose exec maintenance python3 -m b2.maintenance --once` | writes `out/backups/b2-<ts>.db` |
+| back up by hand | `docker compose exec maintenance python3 -m b2.maintenance` | writes `out/backups/b2-<ts>.db` |
 
 Recovery criteria (what "healthy again" means, not "looks fine"):
 

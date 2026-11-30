@@ -39,6 +39,13 @@ clean:  ## wipe generated state: stop the stack, empty ./out, keep the volume so
 	@rm -rf out && mkdir -p out && touch out/.gitkeep
 	@echo "state wiped: ./out is empty again"
 
+chart:  ## lint and render the helm chart (no cluster needed)
+	helm lint deploy/helm/b2-intrusion-events
+	helm template b2 deploy/helm/b2-intrusion-events -n b2 > /dev/null && echo "template: ok"
+
+chart-demo:  ## render every optional object too (demo inputs, HPA, PDB)
+	helm template b2 deploy/helm/b2-intrusion-events -n b2 --set demo.enabled=true --set autoscaling.enabled=true --set podDisruptionBudget.enabled=true > /dev/null && echo "template (all options): ok"
+
 image:  ## build the docker image locally (tag: b2-intrusion-events:dev)
 	@docker build -t b2-intrusion-events:dev -f app/Dockerfile .
 

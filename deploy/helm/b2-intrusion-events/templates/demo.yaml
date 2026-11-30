@@ -1,0 +1,91 @@
+{{- if .Values.demo.enabled }}
+# Demo inputs: an RTSP relay plus publishers looping the sample clips. Turn `demo.enabled` off for a real site
+# and register cameras through the API instead — nothing else in the chart depends on any of this.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-rtsp" (include "b2.fullname" .) }}
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ printf "%s-rtsp" (include "b2.fullname" .) }}
+  template:
+    metadata:
+      labels:
+        app: {{ printf "%s-rtsp" (include "b2.fullname" .) }}
+    spec:
+      containers:
+        - name: mediamtx
+          image: {{ .Values.demo.rtsp.image }}
+          ports:
+            - name: rtsp
+              containerPort: 8554
+          resources:
+            {{- toYaml .Values.demo.rtsp.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-rtsp" (include "b2.fullname" .) }}
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+    app.kubernetes.io/component: demo
+spec:
+  selector:
+    app: {{ printf "%s-rtsp" (include "b2.fullname" .) }}
+  ports:
+    - name: rtsp
+      port: 8554
+      targetPort: rtsp
+{{- range .Values.demo.publishers }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-publisher-%s" (include "b2.fullname" $) .name }}
+  labels:
+    {{- include "b2.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ printf "%s-publisher-%s" (include "b2.fullname" $) .name }}
+  template:
+    metadata:
+      labels:
+        app: {{ printf "%s-publisher-%s" (include "b2.fullname" $) .name }}
+    spec:
+      securityContext:
+        {{- include "b2.podSecurityContext" $ | nindent 8 }}
+      containers:
+        - name: publisher
+          image: {{ include "b2.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python3", "-m", "b2.worker", "publish"]
+          env:
+            - name: SRC
+              value: {{ .source | quote }}
+            - name: RTSP_URL
+              value: rtsp://{{ printf "%s-rtsp" (include "b2.fullname" $) }}:8554/{{ .name }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: media
+              mountPath: /media
+              readOnly: true
+      volumes:
+        - name: media
+          hostPath:
+            path: {{ $.Values.demo.mediaHostPath }}
+            type: DirectoryOrCreate
+{{- end }}
+{{- end }}

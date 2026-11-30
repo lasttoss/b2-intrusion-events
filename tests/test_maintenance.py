@@ -133,3 +133,20 @@ def test_main_runs_one_pass_and_returns(maint, monkeypatch, capsys):
     maint.mod.main()                                            # --loop is what makes it a service
     out = capsys.readouterr().out
     assert "pruned=" in out and "backup=None" in out
+
+
+def test_no_arguments_is_a_single_pass_so_a_cronjob_needs_no_flag(maint, monkeypatch, capsys):
+    """The CronJob and the two runbook pages used to pass `--once`, which the parser never accepted, so the
+    retention job failed at every schedule tick and the "run retention by hand" command failed mid-incident.
+    Running with no flags has to be the one-pass form."""
+    monkeypatch.setattr(sys, "argv", ["b2.maintenance"])
+    maint.mod.main()
+    assert "pruned=" in capsys.readouterr().out
+
+
+def test_the_parser_rejects_the_flag_that_never_existed(maint, monkeypatch):
+    """Guards the other direction: if `--once` is ever added, this test fails and the four places that
+    documented the no-flag form get revisited instead of silently drifting."""
+    monkeypatch.setattr(sys, "argv", ["b2.maintenance", "--once"])
+    with pytest.raises(SystemExit):
+        maint.mod.main()

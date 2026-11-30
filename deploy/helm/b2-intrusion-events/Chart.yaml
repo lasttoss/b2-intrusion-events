@@ -1,0 +1,16 @@
+apiVersion: v2
+name: b2-intrusion-events
+description: RTSP intrusion event detection — API with the console, detection worker, notifier, a retention
+  CronJob, and optional demo inputs. One image, five commands.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/lasttoss/b2-intrusion-events
+sources:
+  - https://github.com/lasttoss/b2-intrusion-events
+keywords:
+  - rtsp
+  - object-detection
+  - yolov8
+  - video-analytics

@@ -91,16 +91,26 @@ Two units, not one: restarting detection must not take the console down. `b2-mai
 every six hours. The model path must point at a real file — `MODEL` is the variable, and the units are verified
 with `systemd-analyze verify` (see `docs/containers.md` for exactly what was and was not exercised).
 
-## Path C — Kubernetes
+## Path C — Kubernetes (Helm)
 
 ```bash
 kind create cluster --config deploy/k8s/kind.yaml
 docker build -t b2-intrusion-events:dev -f app/Dockerfile .
 kind load docker-image b2-intrusion-events:dev --name b2
-kubectl -n b2 create secret generic b2-secret --from-literal=API_TOKEN= --from-literal=NOTIFY_WEBHOOK_URL=
-kubectl apply -k deploy/k8s
-kubectl -n b2 port-forward svc/b2-api 8090:80
+
+helm install b2 deploy/helm/b2-intrusion-events -n b2 --create-namespace \
+  --set image.tag=dev --set secret.apiToken="$(openssl rand -hex 24)"
+kubectl -n b2 get pods
+curl -s localhost:8095/healthz          # the chart's NodePort, mapped by deploy/k8s/kind.yaml
 ```
+
+`helm lint` is clean, `helm template` renders 10 objects, and the install above was verified on this host: two
+API pods, one worker, one notifier, `healthz 200` through the NodePort, a camera written through the API, and
+the retention CronJob run by hand (`docs/logs/path-c-helm-20261130.log`). `helm uninstall b2 -n b2` removes it.
+
+What a site actually changes is in `values.yaml` — image tag, `secret.apiToken`, `persistence.size`, retention
+days, `demo.enabled`. `deploy/k8s/` still holds the same objects as plain YAML for a `kubectl apply -k` without
+Helm; the two are kept in step by hand, so pick one per cluster, not both.
 
 One worker replica on purpose (two would detect the same frames twice), `ReadWriteOnce` state volume on purpose
 (SQLite has one writer), API at two replicas so a rollout does not blink the console. `deploy/k8s/demo.yaml` is
@@ -227,7 +237,7 @@ bench/          throughput harness, the numbers in docs/measurements.md come fro
 deploy/         systemd units + install.sh · k8s manifests + kind config
 docs/           architecture · containers · ops-runbook · incident-response · measurements · logs/ · plans/
 scripts/        verify.sh · seed.sh · fetch_data.sh · openapi.sh · publish-file.sh · add-camera.sh
-tests/          162 tests: geometry, tracker, zones, verify, worker, maintenance, api (auth/health/media),
+tests/          164 tests: geometry, tracker, zones, verify, worker, maintenance, api (auth/health/media),
                 notifier transport, asyncapi contract, env parity
 ```
 

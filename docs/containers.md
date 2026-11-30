@@ -46,10 +46,13 @@ passwordless sudo on this machine), so the units are verified, not deployed.
 kind create cluster --config deploy/k8s/kind.yaml      # or any cluster
 docker build -t b2-intrusion-events:dev -f app/Dockerfile .
 kind load docker-image b2-intrusion-events:dev --name b2
-kubectl -n b2 create secret generic b2-secret --from-literal=API_TOKEN= --from-literal=NOTIFY_WEBHOOK_URL=
-kubectl apply -k deploy/k8s
-kubectl -n b2 port-forward svc/b2-api 8090:80
+helm install b2 deploy/helm/b2-intrusion-events -n b2 --create-namespace \
+  --set image.tag=dev --set secret.apiToken="$(openssl rand -hex 24)"
+curl -s localhost:8095/healthz
 ```
+
+The chart (v0.1.0) is the deployment path; `deploy/k8s/` keeps the same objects as plain YAML for a
+`kubectl apply -k` without Helm.
 
 Design notes that matter more than the YAML:
 

@@ -1,0 +1,12 @@
+# Site configuration. Same variable names as .env.example, minus the ones that only make sense to compose;
+# the values that must not live in git are in the Secret, not here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-config" (include "b2.fullname" .) }}
+  labels:
+    {{- include "b2.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := merge (dict) .Values.extraEnv .Values.config }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}

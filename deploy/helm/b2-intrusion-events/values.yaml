@@ -1,0 +1,176 @@
+# Defaults for a single-node cluster (kind, k3s on a shop-floor PC). Everything a site changes is here: the
+# image tag, the token, the volume and the retention windows. The reasons behind the odd-looking ones (one
+# worker replica, ReadWriteOnce, Recreate) are in docs/architecture.md §5 and repeated as comments where they
+# are enforced.
+
+# -- Release-wide name prefix. Empty means the release name, so `helm install b2 …` gives b2-api, b2-worker.
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: b2-intrusion-events
+  # `dev` for a kind cluster that was loaded with `kind load docker-image`; a registry tag for anything real.
+  tag: dev
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# -- Namespace to install into. Created by the chart when it does not exist and createNamespace is true.
+namespace:
+  create: false
+
+config:
+  OUT_DIR: /out
+  DB_PATH: /out/b2.db
+  MODEL: /models/yolov8n_640.onnx
+  IMGSZ: "640"
+  CLIP_SECONDS: "4"
+  CLIP_FPS: "5"
+  CLIP_WIDTH: "512"
+  JPEG_QUALITY: "80"
+  DECODE_THREADS: "2"
+  EVENT_RETENTION_DAYS: "90"
+  SNAPSHOT_RETENTION_DAYS: "30"
+  CLIP_RETENTION_DAYS: "7"
+  ACTIVITY_RETENTION_DAYS: "7"
+  BACKUP_KEEP: "7"
+  NOTIFY_TRANSPORT: log
+  NOTIFY_COALESCE_SECONDS: "60"
+  NOTIFY_MAX_PER_DAY: "20"
+  NOTIFY_POLL_S: "5"
+  PUBLIC_BASE_URL: http://localhost:8090
+
+# -- Extra environment variables merged over `config` (same names as .env.example).
+extraEnv: {}
+
+secret:
+  # -- Generate with: openssl rand -hex 24. Empty disables authentication, which is right for a demo box on a
+  # closed network and wrong for anything reachable.
+  apiToken: ""
+  # -- Kakao Work or any JSON endpoint. Empty means the log transport, whatever NOTIFY_TRANSPORT says.
+  notifyWebhookUrl: ""
+  # -- Use a Secret you manage yourself instead (then the two values above are ignored).
+  existingSecret: ""
+
+persistence:
+  enabled: true
+  # -- ReadWriteOnce on purpose: SQLite is a single-writer store, so a second node sharing this volume would buy
+  # nothing but a lock fight (docs/architecture.md §5).
+  accessMode: ReadWriteOnce
+  size: 10Gi
+  storageClass: ""
+  # -- Mount a claim that already exists instead of creating one.
+  existingClaim: ""
+  # -- Annotate the claim with `helm.sh/resource-policy: keep` so `helm uninstall` never deletes the database,
+  # the snapshots and the clips. Verified the hard way: without it, uninstall takes the state with it, and a
+  # reinstall within the grace period schedules pods against a claim that is still terminating.
+  keep: true
+  annotations: {}
+
+api:
+  # -- Two replicas so a rollout does not blink the console. Both read one SQLite file over the same claim.
+  replicas: 2
+  podAnnotations: {}
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  readinessProbe:
+    initialDelaySeconds: 3
+    periodSeconds: 5
+  livenessProbe:
+    initialDelaySeconds: 15
+    periodSeconds: 15
+
+service:
+  type: ClusterIP
+  port: 80
+
+# -- NodePort as well, so a single-node cluster is reachable from the office LAN without an ingress controller.
+nodePort:
+  enabled: true
+  port: 8090
+  nodePort: 30090
+
+worker:
+  # -- One replica, deliberately: every replica would decode the same cameras and produce two snapshots per
+  # event. Sharding needs a WORKER_SHARD pair the code does not have yet.
+  replicas: 1
+  resources:
+    requests:
+      cpu: "2"
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+
+notifier:
+  # -- One replica: two pollers would race for the same outbox rows.
+  replicas: 1
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+maintenance:
+  enabled: true
+  # -- Every six hours. A CronJob rather than a sidecar loop so a failed pass is a failed Job with logs.
+  schedule: "15 */6 * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  backoffLimit: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+
+# -- Optional autoscaling for the API only. The worker is single-replica by design, so it is not a candidate.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 75
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+# -- Demo inputs: an RTSP relay plus publishers looping sample clips. Turn this off for a real site and register
+# cameras through the API instead — nothing else in the chart depends on it.
+demo:
+  enabled: false
+  rtsp:
+    image: bluenviron/mediamtx:1.11.3
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
+  # -- Where the sample clips live on the node.
+  mediaHostPath: /media
+  publishers:
+    - name: cam1
+      source: /media/Road_2.mp4
+    - name: cam2
+      source: /media/cctv3.mp4
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

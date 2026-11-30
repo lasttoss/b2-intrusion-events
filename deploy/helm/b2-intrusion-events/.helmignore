@@ -1,0 +1,4 @@
+.DS_Store
+*.tgz
+*.bak
+values.local.yaml
