@@ -94,6 +94,18 @@ Third, in the same family and only visible with `kubectl exec`: Grafana came up 
 explicit `items` paths fixed it, and the check is `/api/datasources` returning the Prometheus entry, not the pod
 being green.
 
+Then `promtool` did to the alert rules what `helm install` did to the chart: it failed a rule that looked fine.
+`ALERT_OOM_KILL`'s description contained `` `docker inspect -f '{{.State.OOMKilled}}'` `` — Prometheus expands
+`{{…}}` in annotations as a Go template, so the annotation shipped to any receiver would have read
+`<error expanding template>`. Nothing about the rule *firing* was wrong; the advice next to it was garbage, which
+is exactly the part no linter reads. The rule file now carries a comment about the braces, and the promtool case
+compares annotations verbatim so it cannot come back. (`make test-alerts`; also wired into `scripts/verify.sh`.)
+
+One more environment failure worth noting because it looked like a code failure: `scripts/verify.sh` failed at the
+Schemathesis gate with `required file not found`. The cause was a console script whose shebang still pointed at a
+venv path that no longer exists — the script was fine, the invocation was not. It now goes through the interpreter
+(`from schemathesis.cli import schemathesis`) instead of the shebang-carrying wrapper.
+
 The pattern from §5 repeated exactly: **the templates passed every check that did not require a cluster.** What
 caught it was `helm install --wait` failing, `kubectl logs` naming a module, and a `create job --from=cronjob` that
 returned `unrecognized arguments`.

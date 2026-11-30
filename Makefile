@@ -1,4 +1,4 @@
-.PHONY: openapi report verify image deploy help venv test cov lint hooks ai-review ai-review-branch up down seed data models clean monitor monitor-off chart chart-demo
+.PHONY: test-alerts openapi report verify image deploy help venv test cov lint hooks ai-review ai-review-branch up down seed data models clean monitor monitor-off chart chart-demo
 
 SHELL := /bin/bash
 VENV  ?= .venv
@@ -34,6 +34,9 @@ monitor:  ## optional Prometheus + Grafana on top of the running stack (:9091 me
 	docker compose -f compose.yaml -f deploy/monitor/compose.monitor.yaml up -d prometheus grafana
 	@printf 'prometheus: http://localhost:%s\ngrafana:    http://localhost:%s  (dashboard "B2 - intrusion events overview")\n' \
 		"$${PROMETHEUS_PORT:-9091}" "$${GRAFANA_PORT:-3000}"
+
+test-alerts:  ## promtool unit tests: does every rule in deploy/monitor fire, and stay quiet when it should
+	docker run --rm -v "$$PWD/deploy/monitor:/t" --entrypoint promtool prom/prometheus:v2.55.1 test rules /t/tests/alerts.test.yml
 
 monitor-off:  ## stop and remove the monitoring containers (keeps their volumes)
 	docker compose -f compose.yaml -f deploy/monitor/compose.monitor.yaml rm -sf prometheus grafana

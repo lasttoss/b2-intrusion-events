@@ -182,8 +182,9 @@ and without a login on a closed network (`docs/demo/shot-grafana.png` is that pa
 ![Grafana dashboard: events per minute, channels up, worker seen, inference latency per channel, read FPS,
 disk used, worker memory, active alerts](docs/demo/shot-grafana.png)
 
-**Figure 2** — Eight panels over real metrics from the four-channel run: 63 events/min, 4/4 channels up, 38–51 ms
-inference, 39 % disk.
+**Figure 2** — Ten panels over real metrics from the four-channel run: 63 events/min, 4/4 channels up, 38–51 ms
+inference, 39 % disk, **OOM kills 0** (the counter, not the absence of a graph: a worker that died at 137 would
+show it here and as `ALERT_OOM_KILL`).
 
 Verified on this host: Prometheus target `b2-api` **up**, 31 series, **4 groups / 10 rules** loaded from
 `deploy/monitor/alerts.yml`; Grafana `11.2.2` serving `/api/health` `ok` with the dashboard and data source
@@ -220,13 +221,14 @@ channels is the difference between 11 cores and ~2.
 ## Tests and gates
 
 ```bash
-make verify        # seven gates, one exit code: lint, unit tests, contract drift, Spectral,
-                   # Schemathesis, secret scan, compose validity
+make verify        # eight gates, one exit code: lint, unit tests, contract drift, Spectral,
+                   # Schemathesis, secret scan, compose validity (both files), alert rules (promtool)
+make test-alerts   # promtool replays synthetic series against deploy/monitor/alerts.yml: does it fire?
 make test          # pytest only
 make openapi       # regenerate docs/openapi.json from the code
 ```
 
-78 unit tests, and the contract job in `.github/workflows/ci.yml` runs the same gates on every push.
+168 unit tests, and the contract job in `.github/workflows/ci.yml` runs the same gates on every push.
 
 ## When something looks wrong
 
@@ -249,7 +251,7 @@ bench/          throughput harness, the numbers in docs/measurements.md come fro
 deploy/         systemd units + install.sh · k8s manifests + kind config
 docs/           architecture · containers · ops-runbook · incident-response · measurements · logs/ · plans/
 scripts/        verify.sh · seed.sh · fetch_data.sh · openapi.sh · publish-file.sh · add-camera.sh
-tests/          164 tests: geometry, tracker, zones, verify, worker, maintenance, api (auth/health/media),
+tests/          168 tests: geometry, tracker, zones, verify, worker, maintenance, api (auth/health/media),
                 notifier transport, asyncapi contract, env parity
 ```
 

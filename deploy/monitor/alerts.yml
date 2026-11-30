@@ -88,7 +88,9 @@ groups:
           severity: critical
         annotations:
           summary: "the kernel killed the worker container (OOM)"
-          description: "Check `docker inspect -f '{{.State.OOMKilled}}'` and the boot-id chain (playbook P5)."
+          # No Go template braces in this one on purpose: `{{.State.OOMKilled}}` inside an annotation is expanded
+          # by Prometheus, not printed, and the rule then shows "<error expanding template>" instead of a hint.
+          description: "Check `docker inspect` State.OOMKilled and the boot-id chain (playbook P5)."
 
   - name: b2-pipeline
     rules:

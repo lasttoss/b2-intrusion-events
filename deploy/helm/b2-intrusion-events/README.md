@@ -49,6 +49,14 @@ Second, and fixed everywhere: the CronJob command was `python3 -m b2.maintenance
 `docs/incident-response.md` told a human to type the same broken command during an incident. One pass is the
 default; `tests/test_maintenance.py` now pins both directions.
 
+The alert rules are unit-tested with `promtool` (`make test-alerts`), which replays synthetic series and asserts
+both that each rule fires and that a healthy stack fires nothing:
+
+```bash
+docker run --rm -v "$PWD/deploy/monitor:/t" --entrypoint promtool prom/prometheus:v2.55.1 \
+  test rules /t/tests/alerts.test.yml      # SUCCESS: 10 rules, 10 cases
+```
+
 Monitoring on this chart was verified the same way: `--set monitoring.prometheus.enabled=true --set
 monitoring.grafana.enabled=true`, six pods `Running`, Prometheus `4 groups / 10 rules` and target `b2-api up`,
 Grafana serving `/api/health` `ok` with both data source and dashboard provisioned
