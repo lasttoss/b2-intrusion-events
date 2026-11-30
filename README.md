@@ -162,6 +162,11 @@ make openapi       # regenerate docs/openapi.json from the code
 detection matrix with measured times, the triage tree and one playbook per alert. Every alert in the system has
 a code, a threshold and a recovery criterion, because "it felt slow" is not an incident.
 
+## The written submission
+
+`docs/report/report.pdf` is the two-page report (rebuild with `make report`); `docs/ai-log.md` is the AI usage
+log, `docs/retrospective.md` the retrospective, `docs/sources.md` the references with access dates.
+
 ## Layout
 
 ```

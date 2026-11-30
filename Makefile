@@ -5,6 +5,9 @@ PY    ?= $(VENV)/bin/python
 openapi:  ## regenerate docs/openapi.json from the code
 	@./scripts/openapi.sh
 
+report:  ## rebuild docs/report/report.pdf and enforce the two-page budget
+	@./scripts/report.sh
+
 verify:  ## run every gate the way CI does (lint, tests, contract, secrets, compose)
 	@./scripts/verify.sh
 
