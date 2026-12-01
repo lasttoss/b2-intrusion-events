@@ -18,9 +18,23 @@ delivers to a webhook.](docs/figures/architecture.png)
 **Figure 1** — Containers, the direction of each call, and the single-writer rule. Solid accent = the event
 path, blue = browser and notification traffic, dashed = maintenance, the demo-only input and the optional monitoring profile.
 
+## What to open first
+
+| what | file | why it exists |
+|---|---|---|
+| **Report** (2 A4 pages) | [docs/report/report.pdf](docs/report/report.pdf) | the eight questions the exercise asks, plus limitations and what I would change next |
+| **Demo video** (116 s) | [docs/demo/console-demo.mp4](docs/demo/console-demo.mp4) | four channels live, an intrusion alert firing and clearing, evidence opened, filters, API |
+| **Screenshots** | [console](docs/demo/shot-console.png) · [alert](docs/demo/shot-alert.png) · [evidence](docs/demo/shot-evidence.png) · [recovered](docs/demo/shot-recovered.png) · [Grafana](docs/demo/shot-grafana.png) | key frames from that recording, at full resolution |
+| **Measurements** | [docs/measurements.md](docs/measurements.md) | FPS, latency, CPU, GPU/VRAM, memory — each number with the log it came from |
+| **Raw runs** | [docs/logs/](docs/logs/) | 23 logs: benchmarks, the two drills, all three run paths, the contract fuzz |
+| **AI usage log** | [docs/ai-log.md](docs/ai-log.md) | tool, model, version, eight exchanges where the first answer was wrong |
+| **AI retrospective** (472 words) | [docs/retrospective.md](docs/retrospective.md) | what the model did well, what I had to verify by hand |
+| **Sources** | [docs/sources.md](docs/sources.md) | 17 URLs with access dates |
+| **Architecture** | [docs/architecture.md](docs/architecture.md) · [figure](docs/figures/architecture.png) | decisions, each with the alternative that lost |
+
 ## See it before installing it
 
-`docs/demo/console-demo.mp4` (116 s, recorded from a real run with four channels) shows the console end to end:
+[docs/demo/console-demo.mp4](docs/demo/console-demo.mp4) (116 s, recorded from a real run with four channels) shows the console end to end:
 live tiles, the event table filling, one event opened with its annotated snapshot, four-second clip and JSON,
 the filters, the alert banner with the activity ledger, and the same data over the API. It is recorded by
 `scripts/demo-video.py` driving a real browser against a running stack — not a slideshow, and not a mock.
@@ -269,8 +283,9 @@ a code, a threshold and a recovery criterion, because "it felt slow" is not an i
 
 ## The written submission
 
-`docs/report/report.pdf` is the two-page report (rebuild with `make report`); `docs/ai-log.md` is the AI usage
-log, `docs/retrospective.md` the retrospective, `docs/sources.md` the references with access dates.
+[docs/report/report.pdf](docs/report/report.pdf) is the two-page report (rebuild with `make report`);
+[docs/ai-log.md](docs/ai-log.md) is the AI usage log, [docs/retrospective.md](docs/retrospective.md) the
+retrospective, [docs/sources.md](docs/sources.md) the references with access dates.
 
 ## Layout
 
