@@ -414,7 +414,7 @@ class Engine:
                               cid, {"reasons": verdict.reasons, "zone_id": ev.zone_id,
                                     "track_id": ev.track.tid, "frame_no": ev.frame_no})
                 continue
-            # `type` and `decision` follow the brief: the category is always "intrusion", the decision is the
+            # `type` and `decision` follow the event contract: the category is always "intrusion", the decision is the
             # state-machine stage. The verify score belongs in evidence, not in a field named "decision" --
             # it was there, and it made the field mean two different things depending on who read it.
             base = {"ts": ev.ts, "type": "intrusion", "camera_id": ev.camera_id, "zone_id": ev.zone_id,

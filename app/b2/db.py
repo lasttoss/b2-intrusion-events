@@ -48,7 +48,7 @@ CREATE INDEX IF NOT EXISTS notifications_due ON notifications(state, next_try_ts
 CREATE TABLE IF NOT EXISTS events (
     id           TEXT PRIMARY KEY,
     ts           REAL NOT NULL,
-    -- the event category the brief asks for ("intrusion"). Kept separate from event_type, which is the
+    -- the event category every consumer expects ("intrusion"). Kept separate from event_type, which is the
     -- state-machine stage (enter/dwell/exit): one is what happened, the other is how far it got.
     type         TEXT NOT NULL DEFAULT 'intrusion',
     camera_id    TEXT NOT NULL,

@@ -102,7 +102,7 @@ def test_confidence_outside_zero_to_one_is_rejected(client):
 
 
 def test_event_carries_the_mandatory_type_field(client):
-    """The brief's `type` is mandatory; the default exists so an old worker keeps working, not so it can vary."""
+    """`type` is mandatory; the default exists so an old worker keeps working, not so it can vary."""
     r = client.post("/api/events", json=_event())
     assert r.status_code == 201
     assert r.json()["type"] == "intrusion"

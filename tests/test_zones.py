@@ -124,7 +124,7 @@ def zone_in(tmp_path_factory, fresh_modules):
 
 
 def test_a_rectangle_is_accepted_and_stored_as_a_polygon(zone_in):
-    """The brief allows a rectangle as well as a polygon; the engine only ever sees a polygon."""
+    """The API accepts a rectangle as well as a polygon; the engine only ever sees a polygon."""
     zone = zone_in(camera_id="c1", name="half frame", rect=[0.0, 0.5, 1.0, 1.0])
     assert zone.polygon == [[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]]
 

@@ -425,7 +425,7 @@ class EventIn(_Strict):
     # Bounds are not decoration: an unbounded integer overflows SQLite's INTEGER and used to surface as a
     # 500 from the insert (found by the contract fuzzer, pinned by tests/test_event_ingest.py).
     ts: float = Field(gt=0, allow_inf_nan=False)
-    # The brief's mandatory `type`: this service records intrusions, so the value is fixed rather than free
+    # The mandatory event `type`: this service records intrusions, so the value is fixed rather than free
     # text -- a client cannot write "test" into the event store and make the numbers meaningless.
     type: str = Field("intrusion", pattern="^intrusion$")
     camera_id: str = Field(min_length=1)
