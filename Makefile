@@ -24,7 +24,7 @@ down:  ## stop the stack, keep the state in ./out
 seed:  ## register the demo cameras and RoIs through the API (safe to run twice; API=… overrides the host)
 	@./scripts/seed.sh
 
-data:  ## put the four demo clips in ./data (DATA_ZIP=Video_BE.zip, or ARGS="--from /path/to/clips")
+data:  ## put the four demo clips in ./data (DATA_ZIP=<sample archive>.zip, or ARGS="--from /path/to/clips")
 	@./scripts/fetch_data.sh $(if $(DATA_ZIP),--zip $(DATA_ZIP)) $(ARGS)
 
 models:  ## export the four ONNX sizes with ultralytics (needs torch; the 640 model is committed)

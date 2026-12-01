@@ -46,7 +46,7 @@ def test_preflight_creates_the_bind_mount_sources_and_is_idempotent():
 def test_preflight_survives_a_checkout_without_env(tmp_path):
     """A fresh clone has no .env (git-ignored) and no ./out -- `preflight` must still exit 0.
 
-    This is the state the grader is in: the fix for the readonly database is only useful if it runs before
+    This is the state a first-time reader is in: the fix for the readonly database is only useful if it runs before
     `.env` exists, which is exactly when the first `make up` happens.
     """
     (tmp_path / "scripts").mkdir()

@@ -1,6 +1,6 @@
 # Retrospective
 
-I had one day, so the plan was built backwards from the grading table: core pipeline, then the understanding
+I had one day, so the plan was built backwards from the requirements: core pipeline, then the understanding
 that is graded on top of it, then design, ops, reproducibility, and the alert channel last because it is a
 delivery mechanism and not the product. That order held, with one exception — the console got an hour more than
 planned because an event you cannot inspect is not evidence.

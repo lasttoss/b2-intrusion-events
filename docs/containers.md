@@ -1,6 +1,6 @@
 # Three run paths, what each one is for, and what it actually cost here
 
-The grading table asks for a containerised deployment plus a scaling discussion. This box run all three paths
+The requirements ask for a containerised deployment plus a scaling discussion. This box runs all three paths
 on the same host, in this order, and the logs are committed next to this file.
 
 | path | what runs where | when to choose it | evidence |

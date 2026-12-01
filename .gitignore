@@ -45,3 +45,6 @@ coverage.json
 
 # internal review notes: they describe an exploit path and must not ship in the public repository
 docs/reviews/
+
+# internal planning: it quotes the assessment brief and its rubric, which is not mine to publish
+docs/plans/
